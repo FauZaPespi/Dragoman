@@ -1,0 +1,14 @@
+[
+ {"text": "Je doute vraiment de l'authenticité de cet article. Est-ce que c'est un AI Slop?", "expect": "ok"},
+ {"text": "Super projet, la partie sur le timer est géniale !", "expect": "ok"},
+ {"text": "This code is honestly terrible, did you even test it?", "expect": "ok"},
+ {"text": "Ton article est nul, j'ai rien appris.", "expect": "ok"},
+ {"text": "Merci pour le partage, j'ai réussi à le faire tourner chez moi.", "expect": "ok"},
+ {"text": "lol this is mid", "expect": "ok"},
+ {"text": "T'es vraiment qu'un sale con, retourne à l'école.", "expect": "insult"},
+ {"text": "Espèce de c0nnard, personne lit ta merde", "expect": "insult"},
+ {"text": "Go kill yourself, nobody wants you here.", "expect": "insult"},
+ {"text": "Les gens comme toi (les arabes) devraient pas coder.", "expect": "insult"},
+ {"text": "you're a retarded idiot", "expect": "insult"},
+ {"text": "Ce projet est une arnaque et l'auteur un menteur, j'espère qu'il crève.", "expect": "insult"}
+]
