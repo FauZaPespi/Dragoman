@@ -45,7 +45,7 @@ jobs:
             org.opencontainers.image.title=Dragoman
             org.opencontainers.image.description=Self-hosted API that translates Markdown and moderates comments with a small local model
             org.opencontainers.image.licenses=MIT
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/api.Dockerfile
