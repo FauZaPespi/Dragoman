@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- The PyPI package is named `dragoman-server` (`dragoman` is taken); the command is still `dragoman`.
+
 ## [0.1.0] - 2026-12-01
 
 First public release.

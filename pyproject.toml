@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dragoman"
+name = "dragoman-server"
 dynamic = ["version"]
 description = "Self-hosted API that translates Markdown and moderates comments with a small local model (llama.cpp), on CPU, without API keys"
 readme = "README.md"

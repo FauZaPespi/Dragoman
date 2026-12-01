@@ -58,7 +58,7 @@ Without Docker, one script builds llama.cpp, fetches the model and installs a se
 git clone https://github.com/FauZaPespi/Dragoman && sh Dragoman/scripts/install.sh --service
 ```
 
-Already running `llama-server`? `pip install dragoman` installs only the API. All three ways are in the [install guide](docs/guide/install.md).
+Already running `llama-server`? `pip install dragoman-server` installs only the API. All three ways are in the [install guide](docs/guide/install.md).
 
 ## Use it from your app
 

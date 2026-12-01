@@ -9,7 +9,7 @@ What is planned, roughly in order. Nothing here has a date. Ideas and votes are 
 **Client libraries.** Small, typed wrappers with retries on `503`/`504` and long timeouts set right:
 - JavaScript / TypeScript (npm)
 - PHP (Composer)
-- Python (PyPI, reusing the `dragoman` name with a client module)
+- Python (PyPI, `dragoman-client`)
 
 **Ready-made packages.** A PyPI release of the server, and a Homebrew formula once the macOS path of `install.sh` is tested.
 

@@ -50,7 +50,7 @@ Remove everything with `sh Dragoman/scripts/install.sh --uninstall`.
 ## 3. pip, with your own llama-server
 
 ```sh
-pip install dragoman              # or ./Dragoman from a clone
+pip install dragoman-server              # or ./Dragoman from a clone
 llama-server -m Qwen3-4B-Instruct-2507-Q4_K_M.gguf -c 8192 --port 8080 &
 DRAGOMAN_API_TOKEN=change-me dragoman --llama-url http://127.0.0.1:8080
 ```
