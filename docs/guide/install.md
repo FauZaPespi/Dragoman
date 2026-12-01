@@ -12,7 +12,7 @@ Three ways, from the simplest to the most hands-on. All of them end with the API
 ## 1. Docker Compose
 
 ```sh
-git clone https://github.com/FauZaPespi/dragoman && cd dragoman
+git clone https://github.com/FauZaPespi/Dragoman && cd Dragoman
 ./scripts/download-model.sh
 cp .env.example .env            # then set API_TOKEN, e.g. with: openssl rand -hex 24
 docker compose up -d
@@ -31,8 +31,8 @@ Update with `git pull && docker compose pull && docker compose up -d --build`.
 ## 2. install.sh (no Docker)
 
 ```sh
-git clone https://github.com/FauZaPespi/dragoman
-sh dragoman/scripts/install.sh            # add --service to start on boot (Linux, systemd --user)
+git clone https://github.com/FauZaPespi/Dragoman
+sh Dragoman/scripts/install.sh            # add --service to start on boot (Linux, systemd --user)
 ```
 
 It reuses `llama-server` if it is already on your `PATH`, uses Homebrew on macOS, and otherwise builds llama.cpp from source. Then it downloads the model (checksum verified), installs the API in its own virtualenv and writes a config with a fresh token.
@@ -45,17 +45,17 @@ It reuses `llama-server` if it is already on your `PATH`, uses Homebrew on macOS
 
 Without `--service`, start everything with `dragoman-up` (Ctrl+C stops it). With it: `systemctl --user status dragoman`. To keep a user service running after you log out, run `loginctl enable-linger` once.
 
-Remove everything with `sh dragoman/scripts/install.sh --uninstall`.
+Remove everything with `sh Dragoman/scripts/install.sh --uninstall`.
 
 ## 3. pip, with your own llama-server
 
 ```sh
-pip install ./dragoman            # from a clone
+pip install ./Dragoman            # from a clone
 llama-server -m Qwen3-4B-Instruct-2507-Q4_K_M.gguf -c 8192 --port 8080 &
 DRAGOMAN_API_TOKEN=change-me dragoman --llama-url http://127.0.0.1:8080
 ```
 
-Use a context of at least 8192 tokens (`-c 8192`). Any instruct model works, but the prompts were tuned and tested on Qwen3 4B Instruct 2507; see [benchmarks](benchmarks.md) before switching.
+Use a context of at least 8192 tokens (`-c 8192`). Any instruct model works, but the prompts were tuned and tested on Qwen3 4B Instruct 2507; see [benchmarks](../dev/benchmarks.md) before switching.
 
 ## Exposing it
 
