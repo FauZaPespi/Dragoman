@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
 ### Changed
 - The PyPI package is named `dragoman-server` (`dragoman` is taken); the command is still `dragoman`.
 
