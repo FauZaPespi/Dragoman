@@ -87,7 +87,7 @@ Slow, but free and unlimited, which is what background work needs. How the defau
 
 ## Languages
 
-French, English, German, Spanish, Italian, Portuguese, Dutch, Polish, Japanese, Chinese, Korean, Russian, Turkish, Arabic, Ukrainian and Swedish. Quality is best between French and English, which is what the prompts and tests cover.
+French, English, German, Spanish, Italian, Portuguese, Dutch, Polish, Japanese, Chinese, Korean, Russian, Turkish, Arabic, Ukrainian, Swedish and Hindi. Quality is best between French and English, which is what the prompts and tests cover.
 
 ## Documentation
 

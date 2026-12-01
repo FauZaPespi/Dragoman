@@ -27,6 +27,7 @@ LANGS = {
     "ar": "Arabic",
     "uk": "Ukrainian",
     "sv": "Swedish",
+    "hi": "Hindi",
 }
 
 MODERATE = (

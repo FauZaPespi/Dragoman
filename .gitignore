@@ -4,3 +4,6 @@ bench/results/
 __pycache__/
 .ruff_cache/
 .issues/
+*.egg-info/
+build/
+dist/
