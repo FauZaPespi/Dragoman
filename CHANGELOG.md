@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- A client that went away before its answer (timeout, restart) logged a traceback and a false 500; it is now one warning line.
+
+### Documentation
+- Node's built-in `fetch` gives up after 5 minutes without response headers: the JavaScript example shows the `undici` dispatcher to use for long translations.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

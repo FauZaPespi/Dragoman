@@ -14,7 +14,7 @@ If Dragoman answers `503` (`busy` or `model_loading`) or `504`, retry later; the
 
 ## JavaScript / TypeScript (Node 18+, Deno, Bun)
 
-No package needed, `fetch` is built in.
+`fetch` is built in. **On Node, read the note after the example**: built-in `fetch` stops waiting after 5 minutes, which is shorter than a long translation.
 
 ```js
 const DRAGOMAN_URL = process.env.DRAGOMAN_URL ?? "http://127.0.0.1:8090";
@@ -36,6 +36,18 @@ const { verdict } = await dragoman("/v1/moderate", { text: "Super article, merci
 const { text } = await dragoman("/v1/translate", { text: "## Bonjour", source: "fr", target: "en" });
 console.log(verdict, text);
 ```
+
+**Node and long translations.** Node's `fetch` gives up when response headers take more than 5 minutes (`fetch failed`, `HeadersTimeoutError`), and Dragoman answers only when the whole translation is done. Our own `AbortSignal.timeout` does not change that. For anything longer than a few paragraphs, pass an `undici` dispatcher without that limit (`npm install undici`):
+
+```js
+import { Agent } from "undici";
+
+const dispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 }); // create once, reuse
+
+await fetch(DRAGOMAN_URL + "/v1/translate", { method: "POST", headers, body, dispatcher, signal: AbortSignal.timeout(20 * 60 * 1000) });
+```
+
+Moderation answers in seconds and does not need it.
 
 ## Python
 

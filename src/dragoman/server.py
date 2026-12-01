@@ -60,8 +60,12 @@ def make_handler(engine: Engine, token: str):
                 self.send_header(k, v)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # The caller timed out or was restarted while its job ran: nothing to answer to.
+                log.warning("%s %s: client went away before the answer", self.command, self.route)
 
         def do_GET(self):
             self.started = time.monotonic()

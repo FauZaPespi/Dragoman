@@ -8,6 +8,8 @@
 
 **`504 model_timeout` on long articles.** One chunk took over 15 minutes, usually because the machine is overloaded. Lower `THREADS` competition (other heavy services) or `--chunk-chars`.
 
+**`fetch failed` / `HeadersTimeoutError` from Node after exactly 5 minutes.** Node's built-in `fetch` stops waiting for headers after 5 minutes. Use an `undici` dispatcher with `headersTimeout: 0`, see [Use it in your app](use-in-your-app.md#javascript--typescript-node-18-deno-bun). Dragoman logs `client went away` for those requests.
+
 **`422 too_long`.** A single sentence is longer than the model can take. Lower `--chunk-chars`, or split the text yourself.
 
 **`422 link_mismatch`.** The model changed a URL or a piece of inline code twice. Retrying once often works. If a page always fails, open an issue with the text (remove anything private).
