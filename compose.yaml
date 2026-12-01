@@ -1,27 +1,27 @@
-# Two containers: llama-server (the model) and the small API in front of it.
-# CPU and memory caps keep the translator polite on a shared machine.
+# dragoman: the model (llama-server) and the small API in front of it.
+# CPU and memory caps keep it polite on a shared machine. Settings come from .env (see .env.example).
 services:
   llama:
-    build: {context: docker, dockerfile: Dockerfile}
-    image: local-translator/llama:v1.1.0
-    command: ["-m", "/models/${MODEL:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}", "-t", "${THREADS:-6}", "-c", "8192",
+    image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    command: ["-m", "/models/${MODEL:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}", "-t", "${THREADS:-4}", "-c", "8192",
               "--host", "0.0.0.0", "--port", "8080"]
     volumes: ["./models:/models:ro"]
-    cpus: ${THREADS:-6}
+    cpus: ${THREADS:-4}
     cpu_shares: 256
     mem_limit: 6g
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://127.0.0.1:8080/health"]
       interval: 10s
-      start_period: 60s
+      start_period: 90s
+
   api:
     build: {context: ., dockerfile: docker/api.Dockerfile}
-    image: local-translator/api:dev
+    image: dragoman/api:latest
     environment:
-      LLAMA_URL: http://llama:8080
-      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env}
-    ports: ["127.0.0.1:${PORT:-8090}:8090"]
+      DRAGOMAN_LLAMA_URL: http://llama:8080
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env (see .env.example)}
+    ports: ["${BIND:-127.0.0.1}:${PORT:-8090}:8090"]
     depends_on: {llama: {condition: service_healthy}}
     mem_limit: 128m
     restart: unless-stopped

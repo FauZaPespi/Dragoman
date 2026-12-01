@@ -1,0 +1,20 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: "What you did, what you expected, what you got."}
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes: {label: How to reproduce, render: shell}
+  - type: input
+    id: version
+    attributes: {label: Version, description: "`dragoman --version` or the image tag"}
+  - type: dropdown
+    id: install
+    attributes: {label: Install method, options: [Docker Compose, install.sh, pip, Other]}
+  - type: textarea
+    id: logs
+    attributes: {label: Logs, description: "Remove your API token first.", render: text}
