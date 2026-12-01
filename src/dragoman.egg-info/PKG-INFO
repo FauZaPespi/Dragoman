@@ -3,14 +3,13 @@ Name: dragoman
 Version: 0.1.0
 Summary: Self-hosted API that translates Markdown and moderates comments with a small local model (llama.cpp), on CPU, without API keys
 Author: FauZaPespi
-License: MIT
+License-Expression: MIT
 Project-URL: Homepage, https://github.com/FauZaPespi/Dragoman
 Project-URL: Documentation, https://github.com/FauZaPespi/Dragoman/tree/main/docs
 Project-URL: Issues, https://github.com/FauZaPespi/Dragoman/issues
 Project-URL: Changelog, https://github.com/FauZaPespi/Dragoman/blob/main/CHANGELOG.md
 Keywords: translation,machine-translation,markdown,moderation,llama.cpp,self-hosted,local-llm,qwen,i18n,api
 Classifier: Programming Language :: Python :: 3
-Classifier: License :: OSI Approved :: MIT License
 Classifier: Topic :: Text Processing :: Linguistic
 Classifier: Topic :: Text Processing :: Markup :: Markdown
 Classifier: Topic :: Internet :: WWW/HTTP :: HTTP Servers

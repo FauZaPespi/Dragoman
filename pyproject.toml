@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,14 +7,14 @@ name = "dragoman"
 dynamic = ["version"]
 description = "Self-hosted API that translates Markdown and moderates comments with a small local model (llama.cpp), on CPU, without API keys"
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "FauZaPespi"}]
 keywords = ["translation", "machine-translation", "markdown", "moderation", "llama.cpp", "self-hosted", "local-llm", "qwen", "i18n", "api"]
 requires-python = ">=3.10"
 dependencies = []
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
   "Topic :: Text Processing :: Linguistic",
   "Topic :: Text Processing :: Markup :: Markdown",
   "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
