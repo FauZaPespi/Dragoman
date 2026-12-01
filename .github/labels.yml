@@ -1,0 +1,12 @@
+# Repository labels. Sync with a label action or `gh label create`.
+- {name: bug, color: d73a4a, description: Something does not work as documented}
+- {name: enhancement, color: 2f6f5e, description: New feature or improvement}
+- {name: documentation, color: 0075ca, description: Docs only}
+- {name: security, color: b60205, description: Security impact; report privately first, see SECURITY.md}
+- {name: breaking, color: e3a548, description: Changes the API or config in a non-compatible way}
+- {name: "priority:high", color: b60205, description: Wrong output or data loss; fix before the next release}
+- {name: good first issue, color: 7057ff, description: Small and well scoped}
+- {name: "area:api", color: c5def5, description: HTTP server, auth, errors}
+- {name: "area:translate", color: c5def5, description: Markdown handling, prompts, link checks}
+- {name: "area:moderate", color: c5def5, description: Comment moderation}
+- {name: "area:packaging", color: c5def5, description: Docker, install.sh, pip}

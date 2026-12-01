@@ -3,3 +3,4 @@ bench/results/
 .env
 __pycache__/
 .ruff_cache/
+.issues/

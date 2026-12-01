@@ -4,6 +4,7 @@ import itertools
 import json
 import queue
 import threading
+import urllib.error
 import urllib.request
 from concurrent.futures import Future
 
@@ -52,14 +53,32 @@ PRIO_MODERATE, PRIO_TRANSLATE = 0, 10
 
 
 class LinkMismatch(Exception):
+    """The model kept changing a URL or an inline code span."""
+
+
+class TooLong(Exception):
+    """The input does not fit in the model's context, or the answer did not fit in the token budget."""
+
+
+class QueueFull(Exception):
     pass
 
 
+class ModelError(Exception):
+    """llama-server is down, loading, or failed."""
+
+    def __init__(self, kind: str, detail: str = ""):
+        super().__init__(detail or kind)
+        self.kind = kind  # "loading" | "timeout" | "error"
+
+
 class Engine:
-    def __init__(self, llama_url: str, chunk_chars: int = 2500, timeout: float = 900):
+    def __init__(self, llama_url: str, chunk_chars: int = 2500, timeout: float = 900, max_queue: int = 32):
         self.url = llama_url.rstrip("/")
         self.chunk_chars = chunk_chars
         self.timeout = timeout
+        self.max_queue = max_queue
+        self.closing = False
         self.q = queue.PriorityQueue()
         self.seq = itertools.count()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -75,15 +94,31 @@ class Engine:
                     fut.set_exception(e)
 
     def submit(self, prio: int, fn) -> Future:
+        if self.closing:
+            raise QueueFull("shutting down")
+        if self.q.qsize() >= self.max_queue:
+            raise QueueFull(f"{self.max_queue} jobs already waiting")
         fut = Future()
         self.q.put((prio, next(self.seq), fn, fut))
         return fut
+
+    def close(self):
+        """Refuse new jobs and fail the waiting ones. The running job is left to finish."""
+        self.closing = True
+        while True:
+            try:
+                *_, fut = self.q.get_nowait()
+            except queue.Empty:
+                return
+            if fut.set_running_or_notify_cancel():
+                fut.set_exception(QueueFull("shutting down"))
 
     def pending(self) -> int:
         return self.q.qsize()
 
     # -- llama-server ----------------------------------------------------------
-    def chat(self, system: str, user: str, shots=(), **extra) -> str:
+    def chat(self, system: str, user: str, shots=(), **extra) -> tuple[str, str]:
+        """Returns (content, finish_reason)."""
         msgs = [{"role": "system", "content": system}]
         for q, a in shots:
             msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
@@ -91,8 +126,23 @@ class Engine:
         req = urllib.request.Request(
             f"{self.url}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return json.load(r)["choices"][0]["message"]["content"]
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                choice = json.load(r)["choices"][0]
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")[:500]
+            if e.code == 503:
+                raise ModelError("loading", "the model is still loading") from e
+            if e.code == 400 and "context" in detail.lower():
+                raise TooLong("the text does not fit in the model's context") from e
+            raise ModelError("error", f"llama-server answered {e.code}") from e
+        except TimeoutError as e:
+            raise ModelError("timeout", f"no answer within {self.timeout:.0f} s") from e
+        except (urllib.error.URLError, ConnectionError) as e:
+            if isinstance(getattr(e, "reason", None), TimeoutError):
+                raise ModelError("timeout", f"no answer within {self.timeout:.0f} s") from e
+            raise ModelError("error", "llama-server is unreachable") from e
+        return choice["message"]["content"], choice.get("finish_reason", "stop")
 
     def healthy(self) -> bool:
         try:
@@ -104,7 +154,7 @@ class Engine:
     # -- tasks -----------------------------------------------------------------
     def _moderate(self, text: str) -> str:
         shots = [(q, json.dumps({"verdict": v})) for q, v in SHOTS]
-        out = self.chat(
+        out, _ = self.chat(
             MODERATE,
             text,
             shots,
@@ -124,12 +174,19 @@ class Engine:
             "Do not add notes. Reply with the translation only."
         )
         want = markdown.link_targets(core)
+        # Two tries: a normal one, then a stricter one. A cut-off answer gets twice the token budget.
+        budget = max(256, len(core))
         for temp in (0.2, 0.0):
-            out = self.chat(system, core, temperature=temp, max_tokens=max(256, len(core)))
+            out, finish = self.chat(system, core, temperature=temp, max_tokens=budget)
+            if finish == "length":
+                budget *= 2
+                continue
             out = out.strip()
             if markdown.link_targets(out) == want:
                 return lead + out + trail
-        raise LinkMismatch("the model changed a link or image URL twice in a row")
+        if finish == "length":
+            raise TooLong("the translation did not fit in the token budget; lower chunk_chars")
+        raise LinkMismatch("the model changed a link, an image URL or inline code twice in a row")
 
     def _translate(self, text: str, src: str, dst: str) -> str:
         if src == dst:
@@ -146,7 +203,7 @@ class Engine:
         return self.submit(PRIO_MODERATE, lambda: self._moderate(text))
 
     def translate(self, text: str, src: str, dst: str) -> Future:
-        for code in (src, dst):
+        for field, code in (("source", src), ("target", dst)):
             if code not in LANGS:
-                raise ValueError(f"unsupported language: {code}")
+                raise ValueError(f"{field}: unsupported language {code!r}, see /v1/languages")
         return self.submit(PRIO_TRANSLATE, lambda: self._translate(text, src, dst))

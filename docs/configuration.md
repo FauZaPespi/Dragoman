@@ -11,6 +11,7 @@ Every option is a flag or an environment variable.
 | `--port` | `DRAGOMAN_PORT` | `8090` | Listen port |
 | `--llama-url` | `DRAGOMAN_LLAMA_URL` | `http://127.0.0.1:8080` | Where `llama-server` answers |
 | `--chunk-chars` | `DRAGOMAN_CHUNK_CHARS` | `2500` | Max characters sent to the model per translation request |
+| `--max-queue` | `DRAGOMAN_MAX_QUEUE` | `32` | Jobs allowed to wait; more get `503 busy` |
 | `--no-token` | | | Run without a token. Local testing only. |
 
 `dragoman --help` prints the same list.
@@ -24,7 +25,7 @@ Every option is a flag or an environment variable.
 | `PORT` | `8090` | Host port |
 | `BIND` | `127.0.0.1` | Host address. `0.0.0.0` exposes it: use TLS then. |
 | `MODEL` | `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | File in `./models` |
-| `LLAMA_IMAGE` | `ghcr.io/ggml-org/llama.cpp:server` | Model server image |
+| `LLAMA_IMAGE` | `ghcr.io/ggml-org/llama.cpp:server-b12855` | Model server image, pinned to a tested build |
 
 The model container is limited to 6 GB of RAM and a low CPU share, so other services on the machine win when they compete.
 

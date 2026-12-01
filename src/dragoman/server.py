@@ -12,69 +12,120 @@ import hmac
 import json
 import logging
 import os
+import signal
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 from . import __version__
-from .engine import LANGS, Engine, LinkMismatch
+from .engine import LANGS, Engine, LinkMismatch, ModelError, QueueFull, TooLong
 
 log = logging.getLogger("dragoman")
 
 MAX_BODY = 512 * 1024
+MODEL_ERRORS = {
+    "loading": (503, "model_loading"),
+    "timeout": (504, "model_timeout"),
+    "error": (502, "model_unavailable"),
+}
+
+
+class BadRequest(Exception):
+    def __init__(self, code: int, error: str, detail: str):
+        super().__init__(detail)
+        self.code, self.error = code, error
 
 
 def make_handler(engine: Engine, token: str):
     class Handler(BaseHTTPRequestHandler):
         server_version = f"dragoman/{__version__}"
 
-        def log_message(self, fmt, *args):  # no request bodies in logs
+        def log_message(self, fmt, *args):  # replaced by the access line in send()
             pass
 
-        def send(self, code, obj):
+        @property
+        def route(self):
+            return urlsplit(self.path).path.rstrip("/") or "/"
+
+        def send(self, code, obj, headers=()):
             body = json.dumps(obj).encode()
+            started = getattr(self, "started", None)
+            took = f"{(time.monotonic() - started) * 1000:.0f}ms" if started else "-"
+            # Method, route, status, duration, queue length. Never the body or the token.
+            log.info("%s %s %d %s queued=%d", self.command, self.route, code, took, engine.pending())
             self.send_response(code)
+            for k, v in headers:
+                self.send_header(k, v)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
-            if self.path == "/health":
+            self.started = time.monotonic()
+            if self.route == "/health":
                 return self.send(
                     200, {"ok": True, "model": engine.healthy(), "queued": engine.pending(), "version": __version__}
                 )
-            if self.path == "/v1/languages":
+            if self.route == "/v1/languages":
                 return self.send(200, {"languages": LANGS})
             self.send(404, {"error": "not_found"})
 
-        def do_POST(self):
-            if token and not hmac.compare_digest(self.headers.get("Authorization", ""), f"Bearer {token}"):
-                return self.send(401, {"error": "unauthorized"})
-            n = int(self.headers.get("Content-Length") or 0)
+        def read_json(self):
+            raw = self.headers.get("Content-Length")
+            if raw is None:
+                raise BadRequest(411, "length_required", "Content-Length is required")
+            try:
+                n = int(raw)
+            except ValueError:
+                raise BadRequest(400, "bad_request", "invalid Content-Length") from None
+            if n < 0:
+                raise BadRequest(400, "bad_request", "invalid Content-Length")
             if n > MAX_BODY:
-                return self.send(413, {"error": "too_large"})
+                raise BadRequest(413, "too_large", f"the body is limited to {MAX_BODY // 1024} KB")
             try:
                 data = json.loads(self.rfile.read(n) or b"{}")
-                text = data["text"]
-                assert isinstance(text, str) and text.strip()
-            except Exception:
-                return self.send(
-                    400, {"error": "bad_request", "detail": 'JSON body with a non-empty "text" is required'}
-                )
+            except (ValueError, UnicodeDecodeError):
+                raise BadRequest(400, "bad_request", "the body is not valid JSON") from None
+            text = data.get("text") if isinstance(data, dict) else None
+            if not isinstance(text, str) or not text.strip():
+                raise BadRequest(400, "bad_request", 'a non-empty "text" string is required')
+            return data, text
+
+        def do_POST(self):
+            self.started = time.monotonic()
+            if token and not hmac.compare_digest(self.headers.get("Authorization", ""), f"Bearer {token}"):
+                return self.send(401, {"error": "unauthorized"})
+            if self.route not in ("/v1/moderate", "/v1/translate"):
+                return self.send(404, {"error": "not_found"})
             try:
-                if self.path == "/v1/moderate":
+                data, text = self.read_json()
+                if self.route == "/v1/moderate":
                     return self.send(200, {"verdict": engine.moderate(text[:4000]).result()})
-                if self.path == "/v1/translate":
-                    fut = engine.translate(text, data.get("source", "fr"), data.get("target", "en"))
-                    return self.send(200, {"text": fut.result()})
+                for field in ("source", "target"):
+                    if not isinstance(data.get(field), str):
+                        raise BadRequest(400, "bad_request", f'"{field}" is required, see /v1/languages')
+                return self.send(200, {"text": engine.translate(text, data["source"], data["target"]).result()})
+            except BadRequest as e:
+                return self.send(e.code, {"error": e.error, "detail": str(e)})
             except ValueError as e:
                 return self.send(400, {"error": "bad_request", "detail": str(e)})
+            except QueueFull as e:
+                return self.send(503, {"error": "busy", "detail": str(e)}, [("Retry-After", "30")])
             except LinkMismatch as e:
                 return self.send(422, {"error": "link_mismatch", "detail": str(e)})
+            except TooLong as e:
+                return self.send(422, {"error": "too_long", "detail": str(e)})
+            except ModelError as e:
+                code, error = MODEL_ERRORS[e.kind]
+                return self.send(
+                    code, {"error": error, "detail": str(e)}, [("Retry-After", "30")] if code != 502 else ()
+                )
             except Exception:
-                log.exception("model call failed")
-                return self.send(502, {"error": "model_unavailable"})
-            self.send(404, {"error": "not_found"})
+                log.exception("unexpected error")
+                return self.send(500, {"error": "internal"})
 
     return Handler
 
@@ -106,6 +157,12 @@ def parse_args(argv=None):
         default=int(env("CHUNK_CHARS", "2500")),
         help="max characters per translation request [DRAGOMAN_CHUNK_CHARS] (default: %(default)s)",
     )
+    p.add_argument(
+        "--max-queue",
+        type=int,
+        default=int(env("MAX_QUEUE", "32")),
+        help="jobs allowed to wait before answering 503 [DRAGOMAN_MAX_QUEUE] (default: %(default)s)",
+    )
     p.add_argument("--no-token", action="store_true", help="run without API_TOKEN (local testing only)")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args(argv)
@@ -117,8 +174,16 @@ def main(argv=None):
     token = env("API_TOKEN", "") or os.environ.get("API_TOKEN", "")
     if not token and not a.no_token:
         sys.exit("error: set API_TOKEN (or pass --no-token for local testing)")
-    engine = Engine(a.llama_url, a.chunk_chars)
+    engine = Engine(a.llama_url, a.chunk_chars, max_queue=a.max_queue)
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(engine, token))
+    srv.daemon_threads = True
+
+    def stop(signum, _frame):
+        log.info("got signal %d, stopping: waiting jobs get 503", signum)
+        engine.close()
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop)
     log.info("dragoman %s on http://%s:%d, model at %s", __version__, a.host, a.port, a.llama_url)
     with contextlib.suppress(KeyboardInterrupt):
         srv.serve_forever()

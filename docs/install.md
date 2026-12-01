@@ -20,7 +20,7 @@ docker compose up -d
 
 The first start takes about a minute while the model loads; `docker compose ps` shows `healthy` when it is ready.
 
-The model runs in the official `ghcr.io/ggml-org/llama.cpp:server` image. To build llama.cpp yourself, tuned for your exact CPU:
+The model runs in the official llama.cpp server image, pinned to a build the tests ran on (`server-b12855`). To build llama.cpp yourself, tuned for your exact CPU:
 
 ```sh
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
