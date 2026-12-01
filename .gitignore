@@ -1,2 +1,4 @@
 models/
 bench/results/
+.env
+__pycache__/

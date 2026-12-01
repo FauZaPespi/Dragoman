@@ -1,0 +1,27 @@
+# Two containers: llama-server (the model) and the small API in front of it.
+# CPU and memory caps keep the translator polite on a shared machine.
+services:
+  llama:
+    build: {context: docker, dockerfile: Dockerfile}
+    image: local-translator/llama:v1.1.0
+    command: ["-m", "/models/${MODEL:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}", "-t", "${THREADS:-6}", "-c", "8192",
+              "--host", "0.0.0.0", "--port", "8080"]
+    volumes: ["./models:/models:ro"]
+    cpus: ${THREADS:-6}
+    cpu_shares: 256
+    mem_limit: 6g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      start_period: 60s
+  api:
+    build: {context: ., dockerfile: docker/api.Dockerfile}
+    image: local-translator/api:dev
+    environment:
+      LLAMA_URL: http://llama:8080
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env}
+    ports: ["127.0.0.1:${PORT:-8090}:8090"]
+    depends_on: {llama: {condition: service_healthy}}
+    mem_limit: 128m
+    restart: unless-stopped
