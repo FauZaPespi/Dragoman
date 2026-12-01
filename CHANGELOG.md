@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
+### Added
+- `keep` on `/v1/translate`: names that must never be translated (product, project, brand names). They are given to the model and checked after translation like URLs, with one retry. Found in production: "NosProject" came back as "OurProject".
+
 ## [0.1.1] - 2026-12-01
 
 ### Changed

@@ -180,6 +180,20 @@ class EngineTests(unittest.TestCase):
         for f in futs:
             f.result(5)
 
+    def test_kept_names_are_checked(self):
+        FakeLlama.mode = "upper"  # uppercasing "NosProject" counts as changing the name
+        with self.assertRaises(Exception) as cm:
+            self.engine.translate("NosProject a grandi.", "fr", "en", ["NosProject"]).result(5)
+        self.assertEqual(type(cm.exception).__name__, "LinkMismatch")
+        self.assertEqual(len(FakeLlama.calls), 2)
+        FakeLlama.calls.clear()
+        self.assertEqual(self.engine.translate("Bonjour", "fr", "en", ["NosProject"]).result(5), "BONJOUR")
+
+    def test_keep_is_validated(self):
+        for bad in ("NosProject", [""], ["x" * 101], [1]):
+            with self.assertRaises(ValueError):
+                self.engine.translate("x", "fr", "en", bad)
+
     def test_moderation_jumps_the_queue(self):
         FakeLlama.delay = 0.2
         t = [self.engine.translate(f"Texte {i}", "fr", "en") for i in range(3)]
@@ -220,6 +234,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.post("/v1/moderate", {"text": ""})[0], 400)
         self.assertEqual(self.post("/v1/moderate", ["text"])[0], 400)
         self.assertEqual(self.post("/v1/translate", {"text": "x", "source": "fr", "target": "xx"})[0], 400)
+        self.assertEqual(
+            self.post("/v1/translate", {"text": "x", "source": "fr", "target": "en", "keep": "NosProject"})[0], 400
+        )
         code, body = self.post("/v1/translate", {"text": "x", "source": "fr"})
         self.assertEqual((code, body["detail"]), (400, '"target" is required, see /v1/languages'))
 

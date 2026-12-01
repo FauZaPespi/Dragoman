@@ -51,6 +51,7 @@ SCHEMA = {
     "required": ["verdict"],
 }
 PRIO_MODERATE, PRIO_TRANSLATE = 0, 10
+MAX_KEEP = 200
 
 
 class LinkMismatch(Exception):
@@ -165,16 +166,26 @@ class Engine:
         )
         return json.loads(out)["verdict"]
 
-    def _translate_chunk(self, chunk: str, src: str, dst: str) -> str:
+    def _translate_chunk(self, chunk: str, src: str, dst: str, keep: tuple[str, ...] = ()) -> str:
         lead, core, trail = markdown.split_ws(chunk)
         if not core:
             return chunk
+        names = [t for t in keep if t in core]
         system = (
             f"You translate Markdown from {LANGS[src]} to {LANGS[dst]}. Keep the Markdown exactly: headings, lists, "
             "bold, tables, inline code, links and image URLs unchanged, only translate the human text. "
-            "Do not add notes. Reply with the translation only."
+            + (
+                f"These are names: copy them exactly as written, never translate them: {', '.join(names)}. "
+                if names
+                else ""
+            )
+            + "Do not add notes. Reply with the translation only."
         )
         want = markdown.link_targets(core)
+
+        def kept(out: str) -> bool:
+            return all(out.count(t) >= core.count(t) for t in names)
+
         # Two tries: a normal one, then a stricter one. A cut-off answer gets twice the token budget.
         budget = max(256, len(core))
         for temp in (0.2, 0.0):
@@ -183,13 +194,13 @@ class Engine:
                 budget *= 2
                 continue
             out = out.strip()
-            if markdown.link_targets(out) == want:
+            if markdown.link_targets(out) == want and kept(out):
                 return lead + out + trail
         if finish == "length":
             raise TooLong("the translation did not fit in the token budget; lower chunk_chars")
-        raise LinkMismatch("the model changed a link, an image URL or inline code twice in a row")
+        raise LinkMismatch("the model changed a link, an image URL, inline code or a kept name twice in a row")
 
-    def _translate(self, text: str, src: str, dst: str) -> str:
+    def _translate(self, text: str, src: str, dst: str, keep: tuple[str, ...] = ()) -> str:
         if src == dst:
             return text
         parts = []
@@ -197,14 +208,24 @@ class Engine:
             if not translatable:
                 parts.append(seg)
                 continue
-            parts.append("".join(self._translate_chunk(c, src, dst) for c in markdown.chunks(seg, self.chunk_chars)))
+            parts.append(
+                "".join(self._translate_chunk(c, src, dst, keep) for c in markdown.chunks(seg, self.chunk_chars))
+            )
         return "\n".join(parts)
 
     def moderate(self, text: str) -> Future:
         return self.submit(PRIO_MODERATE, lambda: self._moderate(text))
 
-    def translate(self, text: str, src: str, dst: str) -> Future:
+    def translate(self, text: str, src: str, dst: str, keep=()) -> Future:
+        """`keep`: names copied as written (product, project, brand names), checked like URLs."""
         for field, code in (("source", src), ("target", dst)):
             if code not in LANGS:
                 raise ValueError(f"{field}: unsupported language {code!r}, see /v1/languages")
-        return self.submit(PRIO_TRANSLATE, lambda: self._translate(text, src, dst))
+        if (
+            not isinstance(keep, (list, tuple))
+            or len(keep) > MAX_KEEP
+            or not all(isinstance(t, str) and 0 < len(t.strip()) <= 100 for t in keep)
+        ):
+            raise ValueError(f"keep: a list of at most {MAX_KEEP} names of 1 to 100 characters")
+        terms = tuple(dict.fromkeys(t.strip() for t in keep))
+        return self.submit(PRIO_TRANSLATE, lambda: self._translate(text, src, dst, terms))

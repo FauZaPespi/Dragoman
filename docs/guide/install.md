@@ -26,7 +26,7 @@ Nothing is built: the API comes from `ghcr.io/fauzapespi/dragoman` (amd64 and ar
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-Update with `git pull && docker compose pull && docker compose up -d`. To stay on one version, set `DRAGOMAN_VERSION=0.1.1` in `.env`.
+Update with `git pull && docker compose pull && docker compose up -d`. To stay on one version, set `DRAGOMAN_VERSION=0.2.0` in `.env`.
 
 ## 2. install.sh (no Docker)
 

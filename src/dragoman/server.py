@@ -107,7 +107,9 @@ def make_handler(engine: Engine, token: str):
                 for field in ("source", "target"):
                     if not isinstance(data.get(field), str):
                         raise BadRequest(400, "bad_request", f'"{field}" is required, see /v1/languages')
-                return self.send(200, {"text": engine.translate(text, data["source"], data["target"]).result()})
+                return self.send(
+                    200, {"text": engine.translate(text, data["source"], data["target"], data.get("keep", [])).result()}
+                )
             except BadRequest as e:
                 return self.send(e.code, {"error": e.error, "detail": str(e)})
             except ValueError as e:

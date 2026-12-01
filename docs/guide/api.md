@@ -13,6 +13,7 @@ JSON in, JSON out. POST routes need `Authorization: Bearer <token>`. Bodies are 
 | `text` | required | Markdown or plain text |
 | `source` | required | Language code, see `/v1/languages` |
 | `target` | required | Language code |
+| `keep` | optional | Names to copy exactly, never translate: your product, project or brand names. Up to 200, each 1 to 100 characters. Example: `["NosProject", "fauza.dev"]` |
 
 Answer: `{"text": "# Hello\n\nA [link](https://example.com)."}`
 
@@ -23,6 +24,7 @@ What the service guarantees:
 - Line breaks between paragraphs are kept.
 - Long paragraphs are cut on line breaks, then on sentence ends, so no request overflows the model's context.
 - Every link and image URL, `<autolink>`, reference definition (`[1]: https://...`), HTML `href`/`src` and inline code span in the answer is the same as in the input. If the model changes one, Dragoman retries once with temperature 0, then answers `422 link_mismatch`.
+- Every name in `keep` that appears in the input appears as many times in the answer, unchanged (case-sensitive). Without `keep`, a small model may translate a name that looks like words, such as NosProject into OurProject.
 - An answer cut off by the token limit is never returned: Dragoman retries with twice the budget, then answers `422 too_long`.
 
 ## POST /v1/moderate
