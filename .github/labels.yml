@@ -9,4 +9,5 @@
 - {name: "area:api", color: c5def5, description: HTTP server, auth, errors}
 - {name: "area:translate", color: c5def5, description: Markdown handling, prompts, link checks}
 - {name: "area:moderate", color: c5def5, description: Comment moderation}
+- {name: dependencies, color: 0366d6, description: Dependency updates (Dependabot)}
 - {name: "area:packaging", color: c5def5, description: Docker, install.sh, pip}

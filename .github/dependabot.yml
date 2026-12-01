@@ -1,0 +1,19 @@
+# Weekly update PRs for the workflow actions and the Docker base images. The API has no Python
+# dependencies; the pip entry watches the build requirements in pyproject.toml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    labels: [dependencies]
+    commit-message: {prefix: ci}
+  - package-ecosystem: docker
+    directories: [/docker]
+    schedule: {interval: weekly}
+    labels: [dependencies]
+    commit-message: {prefix: build}
+  - package-ecosystem: pip
+    directory: /
+    schedule: {interval: weekly}
+    labels: [dependencies]
+    commit-message: {prefix: build}
