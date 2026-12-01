@@ -77,6 +77,10 @@ Add its code and English name to `LANGS` in `engine.py`, then translate a real t
 
 ## Releases
 
+Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: tests, the Docker image for amd64 and arm64 (`X.Y.Z`, `X.Y`, `latest`), the PyPI package through trusted publishing, and a GitHub release whose notes come from `CHANGELOG.md`. Every push to `main` also publishes the image as `edge`.
+
 1. Move the `Unreleased` entries of `CHANGELOG.md` under a new version and date.
 2. Bump `__version__` in `src/dragoman/__init__.py` ([SemVer](https://semver.org); before 1.0, a minor bump may break).
-3. Commit `chore: release vX.Y.Z`, tag `vX.Y.Z`, push the tag.
+3. Commit `chore: release vX.Y.Z`, tag `vX.Y.Z`, push the tag. The workflow refuses a tag that does not match `__version__`.
+
+To work on the API with Docker, build it from your checkout: `docker compose -f compose.yaml -f compose.build.yaml up -d --build`.

@@ -4,9 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-01
+
+First public release.
+
 ### Changed
 - `source` and `target` are required on `/v1/translate`.
 - The llama.cpp image is pinned to `server-b12855`.
+- The API image is published as `ghcr.io/fauzapespi/dragoman` (amd64 and arm64); compose pulls it instead of building.
 
 ### Fixed
 - A translation cut off by the token limit was returned as a success.

@@ -20,13 +20,13 @@ docker compose up -d
 
 The first start takes about a minute while the model loads; `docker compose ps` shows `healthy` when it is ready.
 
-The model runs in the official llama.cpp server image, pinned to a build the tests ran on (`server-b12855`). To build llama.cpp yourself, tuned for your exact CPU:
+Nothing is built: the API comes from `ghcr.io/fauzapespi/dragoman` (amd64 and arm64) and the model runs in the official llama.cpp server image, pinned to a build the tests ran on (`server-b12855`). To build both yourself instead, with llama.cpp tuned for your exact CPU:
 
 ```sh
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-Update with `git pull && docker compose pull && docker compose up -d --build`.
+Update with `git pull && docker compose pull && docker compose up -d`. To stay on one version, set `DRAGOMAN_VERSION=0.1.0` in `.env`.
 
 ## 2. install.sh (no Docker)
 
@@ -50,7 +50,7 @@ Remove everything with `sh Dragoman/scripts/install.sh --uninstall`.
 ## 3. pip, with your own llama-server
 
 ```sh
-pip install ./Dragoman            # from a clone
+pip install dragoman              # or ./Dragoman from a clone
 llama-server -m Qwen3-4B-Instruct-2507-Q4_K_M.gguf -c 8192 --port 8080 &
 DRAGOMAN_API_TOKEN=change-me dragoman --llama-url http://127.0.0.1:8080
 ```

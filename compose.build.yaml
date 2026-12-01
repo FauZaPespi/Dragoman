@@ -1,6 +1,10 @@
-# Build llama-server from source, tuned for this CPU:
+# Build both images locally instead of pulling them: the API from this checkout,
+# and llama-server from source, tuned for this CPU.
 #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 services:
+  api:
+    build: {context: ., dockerfile: docker/api.Dockerfile}
+    image: dragoman/api:local
   llama:
     build: {context: docker, dockerfile: llama.Dockerfile}
     image: dragoman/llama:native

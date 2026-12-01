@@ -25,6 +25,7 @@ Every option is a flag or an environment variable.
 | `PORT` | `8090` | Host port |
 | `BIND` | `127.0.0.1` | Host address. `0.0.0.0` exposes it: use TLS then. |
 | `MODEL` | `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | File in `./models` |
+| `DRAGOMAN_VERSION` | `latest` | API image tag, e.g. `0.1.0` to pin a version |
 | `LLAMA_IMAGE` | `ghcr.io/ggml-org/llama.cpp:server-b12855` | Model server image, pinned to a tested build |
 
 The model container is limited to 6 GB of RAM and a low CPU share, so other services on the machine win when they compete.

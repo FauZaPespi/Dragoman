@@ -29,7 +29,7 @@
   <img alt="Dragoman translating a Markdown snippet and moderating two comments in a terminal" src="assets/demo.gif" width="800">
 </p>
 
-Dragoman is a small HTTP service in front of [llama.cpp](https://github.com/ggml-org/llama.cpp). Send it a blog post in French, get it back in English with every heading, link, image and code block where it was. Send it a comment, get back `ok` or `insult`. It was built to run a bilingual portfolio on a shared server with no GPU, and it works for any site, blog or app that needs the same.
+Dragoman is a self-hosted translation and moderation API: a small HTTP service in front of [llama.cpp](https://github.com/ggml-org/llama.cpp). Send it a blog post in French, get it back in English with every heading, link, image and code block where it was. Send it a comment, get back `ok` or `insult`. It was built to run a bilingual portfolio on a shared server with no GPU, and it works for any blog, CMS, documentation site or app that wants free, private machine translation and comment moderation instead of a paid API.
 
 ## Features
 
@@ -58,7 +58,7 @@ Without Docker, one script builds llama.cpp, fetches the model and installs a se
 git clone https://github.com/FauZaPespi/Dragoman && sh Dragoman/scripts/install.sh --service
 ```
 
-Already running `llama-server`? `pip install ./Dragoman` installs only the API. All three ways are in the [install guide](docs/guide/install.md).
+Already running `llama-server`? `pip install dragoman` installs only the API. All three ways are in the [install guide](docs/guide/install.md).
 
 ## Use it from your app
 

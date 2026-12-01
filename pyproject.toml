@@ -5,16 +5,29 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dragoman"
 dynamic = ["version"]
-description = "Self-hosted Markdown translation and comment moderation on a local llama.cpp model"
+description = "Self-hosted API that translates Markdown and moderates comments with a small local model (llama.cpp), on CPU, without API keys"
 readme = "README.md"
 license = {text = "MIT"}
+authors = [{name = "FauZaPespi"}]
+keywords = ["translation", "machine-translation", "markdown", "moderation", "llama.cpp", "self-hosted", "local-llm", "qwen", "i18n", "api"]
 requires-python = ">=3.10"
 dependencies = []
 classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: MIT License",
   "Topic :: Text Processing :: Linguistic",
+  "Topic :: Text Processing :: Markup :: Markdown",
+  "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+  "Development Status :: 4 - Beta",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
 ]
+
+[project.urls]
+Homepage = "https://github.com/FauZaPespi/Dragoman"
+Documentation = "https://github.com/FauZaPespi/Dragoman/tree/main/docs"
+Issues = "https://github.com/FauZaPespi/Dragoman/issues"
+Changelog = "https://github.com/FauZaPespi/Dragoman/blob/main/CHANGELOG.md"
 
 [project.scripts]
 dragoman = "dragoman.server:main"

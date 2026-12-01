@@ -1,0 +1,2 @@
+[console_scripts]
+dragoman = dragoman.server:main

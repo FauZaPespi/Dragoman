@@ -58,7 +58,7 @@ A GPU is not needed. More threads help, but leave some cores to the rest of the 
 ## Updates
 
 ```sh
-cd Dragoman && git pull && docker compose up -d --build
+cd Dragoman && git pull && docker compose pull && docker compose up -d
 ```
 
 Read the [CHANGELOG](../../CHANGELOG.md) first: anything marked as breaking says what to change.
