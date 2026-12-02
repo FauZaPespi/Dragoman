@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Placeholders are checked like URLs: `{name}`, `{0}`, `{{ name }}`, `${name}` and printf tokens (`%s`, `%1$d`, `%(name)s`, `%.2f`, `%@`). A translation that loses or changes one is retried, then refused with `422 link_mismatch` (#18).
+
 ### Documentation
 - Calling Dragoman from another Docker Compose project: a shared external network and a fixed container name, instead of joining `dragoman_default` (#20).
 

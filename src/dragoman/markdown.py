@@ -5,13 +5,21 @@ import re
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 LINK_TARGET = re.compile(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 # Everything the model must copy unchanged: inline link/image targets, <autolinks>, reference definitions,
-# HTML href/src values and inline code spans.
+# HTML href/src values, inline code spans and interface placeholders ({name}, {{name}}, ${name}, %s, %1$d).
+# printf tokens need the conversion letter right after the % (or its flags) and no letter after it, so
+# "50 % des" and "30%de" are prose, not placeholders.
 INVARIANTS = [
     LINK_TARGET,
     re.compile(r"<((?:https?|mailto):[^>\s]+)>"),
     re.compile(r"^ {0,3}\[[^\]]+\]:\s*(\S+)", re.M),
     re.compile(r"""(?:href|src)\s*=\s*["']([^"']+)["']"""),
     re.compile(r"(`+)([^`]|[^`].*?[^`])\1"),
+    PLACEHOLDER := re.compile(
+        r"(\{\{\s*[A-Za-z_][\w.]*\s*\}\}"  # {{name}} (Handlebars, Vue, Jinja)
+        r"|\$\{[^{}\s]+\}"  # ${name} (JS template, shell)
+        r"|\{[A-Za-z_]\w*\}|\{\d+\}"  # {name}, {0} (Python, ICU, i18next with custom braces)
+        r"|%(?:\d+\$)?(?:\([A-Za-z_]\w*\))?[-+#0]?\d*(?:\.\d+)?[sdifuxXeEgGcp@](?![\w'’]))"  # printf: %s %d %1$s %(n)s %.2f %@
+    ),
 ]
 SENTENCE_END = re.compile(r"(?<=[.!?…。！？])\s+")
 
@@ -79,7 +87,7 @@ def chunks(text: str, limit: int):
 
 
 def link_targets(md: str):
-    """Link and image URLs, autolinks, reference definitions, HTML href/src and inline code, sorted."""
+    """Link and image URLs, autolinks, reference definitions, HTML href/src, inline code and placeholders, sorted."""
     found = []
     for rx in INVARIANTS:
         for m in rx.finditer(md):
