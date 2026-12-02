@@ -30,3 +30,12 @@ Open questions for the maintainer:
 - Budget for a few hours of a rented GPU, if we go to 3?
 - Which quality drop is acceptable in exchange for speed, and in which languages?
 - Should a derived model be published (Hugging Face), with the Apache-2.0 notice, or kept for this project only?
+
+## Measured (2026-12-02)
+
+Test llama-server limited to 4 CPUs on the production host (Xeon Gold 6154), started only when production was idle, each run twice.
+
+- **Option 1, draft model.** Qwen3-0.6B Q8_0 with `-md --spec-type draft-simple` on the benchmark article: 379 s and 468 s against 383 s and 258 s without. About 69 % of drafted tokens are accepted (mean run 3.1), but computing the draft on the same CPU costs what it saves. No gain on CPU; not adopted. It may still help on a GPU (#16).
+- **Option 2, 0.6B for moderation.** The 4B got 12/12 (median 2.1 s). Qwen3-0.6B, used as it is, returned an empty answer on the first comment, which Dragoman reports as a model error. It cannot replace the 4B without fine-tuning.
+
+So neither option without training helps on this hardware. Speed now comes from a GPU (#16) or from option 3, which needs the answers below.
