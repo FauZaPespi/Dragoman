@@ -156,6 +156,7 @@ class Engine:
         self.q = queue.PriorityQueue()
         self.seq = itertools.count()
         self.lock = threading.Lock()
+        self.admit = threading.Lock()
         self.running: list[Job] = []
         self.started: list[Job] = []  # running or paused
         for _ in range(parallel):
@@ -213,12 +214,13 @@ class Engine:
         if self.closing:
             raise QueueFull("shutting down")
         # Each priority has its own limit, so a backlog of translations never refuses a moderation.
-        with self.q.mutex:
-            same = sum(1 for p, *_ in self.q.queue if p == prio)
-        if same >= self.max_queue:
-            raise QueueFull(f"{self.max_queue} jobs of this kind already waiting")
         job = Job(kind, prio, fn, alive)
-        self.q.put((prio, next(self.seq), job))
+        with self.admit:  # count and put as one step, so two callers cannot both take the last place
+            with self.q.mutex:
+                same = sum(1 for p, *_ in self.q.queue if p == prio)
+            if same >= self.max_queue:
+                raise QueueFull(f"{self.max_queue} jobs of this kind already waiting")
+            self.q.put((prio, next(self.seq), job))
         if self.preempt != "off":
             with self.lock:
                 if len(self.running) >= self.parallel:
