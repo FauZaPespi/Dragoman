@@ -23,7 +23,7 @@ What the service guarantees:
 - Fenced code blocks (```` ``` ```` and `~~~`) are copied as they are, never sent to the model.
 - Line breaks between paragraphs are kept.
 - Long paragraphs are cut on line breaks, then on sentence ends, so no request overflows the model's context.
-- Every link and image URL, `<autolink>`, reference definition (`[1]: https://...`), HTML `href`/`src` and inline code span in the answer is the same as in the input. If the model changes one, Dragoman retries once with temperature 0, then answers `422 link_mismatch`.
+- Every link and image URL, `<autolink>`, reference definition (`[1]: https://...`), HTML `href`/`src`, inline code span and placeholder (`{name}`, `{0}`, `{{ name }}`, `${name}`, printf tokens such as `%s`, `%1$d`, `%(name)s`, `%.2f`) in the answer is the same as in the input. A `%` followed by a space or a word (`50 %`, `30%de`) is prose, not a placeholder. If the model changes one, Dragoman retries once with temperature 0, then answers `422 link_mismatch`.
 - Every name in `keep` that appears in the input appears as many times in the answer, unchanged (case-sensitive). Without `keep`, a small model may translate a name that looks like words, such as NosProject into OurProject.
 - An answer cut off by the token limit is never returned: Dragoman retries with twice the budget, then answers `422 too_long`.
 

@@ -20,7 +20,7 @@ Between chunks a translation also checks that its caller is still connected (`MS
 1. Split the Markdown into prose and fenced code blocks. Code is kept as it is.
 2. Cut prose on blank lines into chunks of at most 2,500 characters, so a long article never overflows the model's context.
 3. Translate each chunk with a prompt that asks to keep the Markdown. Leading and trailing whitespace is put back afterwards, so paragraphs stay separated.
-4. Compare the link and image URLs of each chunk with the original. On a difference, retry at temperature 0; on a second difference, fail with `422`.
+4. Compare the link and image URLs, inline code and placeholders (`{name}`, `%s`...) of each chunk with the original. On a difference, retry at temperature 0; on a second difference, fail with `422`.
 
 **Moderation.** One request with four worked examples, and a JSON schema that only allows `{"verdict": "ok"}` or `{"verdict": "insult"}`, so the answer is always parseable.
 

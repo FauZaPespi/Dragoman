@@ -127,6 +127,16 @@ class MarkdownTests(unittest.TestCase):
         md = 'See <https://a.dev>, [x][1], <a href="/h">h</a>, run `npm i`.\n\n[1]: https://ref.dev'
         self.assertEqual(markdown.link_targets(md), ["/h", "`npm i`", "https://a.dev", "https://ref.dev"])
 
+    def test_placeholders_are_invariants(self):
+        md = "Hi {name}, {{ user.name }} has ${total} in {0}: %s, %1$d, %(n)s, %.2f, %@."
+        self.assertEqual(
+            markdown.link_targets(md),
+            sorted(["{name}", "{{ user.name }}", "${total}", "{0}", "%s", "%1$d", "%(n)s", "%.2f", "%@"]),
+        )
+        # percentages and JSON in prose are not placeholders
+        for prose in ("50 % des gens", "100%", "30%de réduction", 'json {"a": 1}', "a {b c} d"):
+            self.assertEqual(markdown.link_targets(prose), [], prose)
+
     def test_fences_follow_commonmark(self):
         md = "intro\n````md\n```python\nx = 1\n```\n````\nafter"
         segs = markdown.segments(md)
@@ -215,6 +225,13 @@ class EngineTests(unittest.TestCase):
             engine.translate("one too many", "fr", "en")
         for f in futs:
             f.result(5)
+
+    def test_lost_placeholder_is_rejected_after_retry(self):
+        FakeLlama.mode = "upper"  # uppercasing {name} into {NAME} changes the placeholder
+        with self.assertRaises(Exception) as cm:
+            self.engine.translate("Bonjour {name}, %s", "fr", "en").result(5)
+        self.assertEqual(type(cm.exception).__name__, "LinkMismatch")
+        self.assertEqual(len(FakeLlama.calls), 2)
 
     def test_kept_names_are_checked(self):
         FakeLlama.mode = "upper"  # uppercasing "NosProject" counts as changing the name
