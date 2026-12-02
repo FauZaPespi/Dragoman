@@ -448,9 +448,12 @@ class Engine:
             response_format={"type": "json_schema", "json_schema": {"schema": schema}},
         )
         try:
-            return json.loads(out)["language"]
-        except (ValueError, KeyError) as e:
+            code = json.loads(out)["language"]
+        except (ValueError, KeyError, TypeError) as e:
             raise ModelError("error", "llama-server sent an unreadable answer") from e
+        if code not in LANGS:
+            raise ModelError("error", f"llama-server detected an unsupported language {code!r}")
+        return code
 
     def moderate(self, text: str, alive=None) -> Future:
         return self.submit(PRIO_MODERATE, lambda job: self._moderate(text), "moderate", alive)

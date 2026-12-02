@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Optional GPU override files, `compose.gpu-nvidia.yaml` (CUDA) and `compose.gpu-vulkan.yaml`, with `GPU_LAYERS`. Not yet verified on real hardware (#16).
 - Placeholders are checked like URLs: `{name}`, `{0}`, `{{ name }}`, `${name}` and printf tokens (`%s`, `%1$d`, `%(name)s`, `%.2f`, `%@`). A translation that loses or changes one is retried, then refused with `422 link_mismatch` (#18).
 
 ### Fixed
@@ -13,7 +14,6 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Documentation
 - Calling Dragoman from another Docker Compose project: a shared external network and a fixed container name, instead of joining `dragoman_default` (#20).
-- Optional GPU override files, `compose.gpu-nvidia.yaml` (CUDA) and `compose.gpu-vulkan.yaml`, with `GPU_LAYERS`. Not yet verified on real hardware (#16).
 - `"source": "auto"` on `/v1/translate`: the language is detected on the first 500 characters of prose, and the answer says which one (`"source": "fr"`). 10 of 10 test sentences in 10 languages were detected right (#15).
 
 ## [0.3.0] - 2026-12-02
