@@ -1,0 +1,9 @@
+# Optional: run the model on a GPU through Vulkan (AMD, Intel; NVIDIA needs compose.gpu-nvidia.yaml). The host needs working Vulkan drivers.
+#   docker compose -f compose.yaml -f compose.gpu-vulkan.yaml up -d
+# Not yet verified on real hardware: see issue #16, and report what you measure.
+services:
+  llama:
+    image: ${LLAMA_IMAGE_GPU:-ghcr.io/ggml-org/llama.cpp:server-vulkan-b12855}
+    environment:
+      LLAMA_ARG_N_GPU_LAYERS: ${GPU_LAYERS:-all}
+    devices: ["/dev/dri:/dev/dri"]
