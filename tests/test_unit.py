@@ -137,6 +137,20 @@ class MarkdownTests(unittest.TestCase):
         for prose in ("50 % des gens", "100%", "30%de réduction", "50%d'augmentation", 'json {"a": 1}', "a {b c} d"):
             self.assertEqual(markdown.link_targets(prose), [], prose)
 
+    def test_indented_code_is_kept_but_list_continuations_are_prose(self):
+        cases = {
+            "Texte.\n\n    code()\n    x = 1\n\nSuite.": ["    code()\n    x = 1"],
+            "    code au début\n\nTexte": ["    code au début"],
+            "\tavec une tabulation": ["\tavec une tabulation"],
+            "- item\n\n    suite de l'item\n\nFin.": [],  # continuation of the list item
+            "Para\n    pas du code": [],  # an indented line cannot interrupt a paragraph
+            "1. un\n\n    liste\n\nTexte.\n\n    vrai code\n": ["    vrai code"],
+        }
+        for md, code in cases.items():
+            segs = markdown.segments(md)
+            self.assertEqual("\n".join(s for _, s in segs), md)
+            self.assertEqual([s for t, s in segs if not t], code, md)
+
     def test_fences_follow_commonmark(self):
         md = "intro\n````md\n```python\nx = 1\n```\n````\nafter"
         segs = markdown.segments(md)

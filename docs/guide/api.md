@@ -20,7 +20,7 @@ Answer: `{"text": "# Hello\n\nA [link](https://example.com)."}`
 The request waits until the translation is done: about 3 minutes for 500 words on 6 CPU threads. Use a long client timeout and call it from a background job, not from a web request.
 
 What the service guarantees:
-- Fenced code blocks (```` ``` ```` and `~~~`) are copied as they are, never sent to the model.
+- Fenced code blocks (```` ``` ```` and `~~~`) and indented code blocks (4 spaces or a tab after a blank line, outside lists) are copied as they are, never sent to the model.
 - Line breaks between paragraphs are kept.
 - Long paragraphs are cut on line breaks, then on sentence ends, so no request overflows the model's context.
 - Every link and image URL, `<autolink>`, reference definition (`[1]: https://...`), HTML `href`/`src`, inline code span and placeholder (`{name}`, `{0}`, `{{ name }}`, `${name}`, printf tokens such as `%s`, `%1$d`, `%(name)s`, `%.2f`) in the answer is the same as in the input. A `%` followed by a space or a word (`50 %`, `30%de`) is prose, not a placeholder. If the model changes one, Dragoman retries once with temperature 0, then answers `422 link_mismatch`.

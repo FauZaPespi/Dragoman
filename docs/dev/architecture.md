@@ -17,7 +17,7 @@ A translation is a resumable `Job`: it keeps its finished chunks. When a job is 
 Between chunks a translation also checks that its caller is still connected (`MSG_PEEK` on the socket), and stops if not. On SIGTERM, waiting jobs get `503`, running ones get `--grace` seconds, then `abort()` stops them and they answer `503` too.
 
 **Translation pipeline.**
-1. Split the Markdown into prose and fenced code blocks. Code is kept as it is.
+1. Split the Markdown into prose and code blocks, fenced or indented (CommonMark: after a blank line and outside a list, where indentation continues the item). Code is kept as it is.
 2. Cut prose on blank lines into chunks of at most 2,500 characters, so a long article never overflows the model's context.
 3. Translate each chunk with a prompt that asks to keep the Markdown. Leading and trailing whitespace is put back afterwards, so paragraphs stay separated.
 4. Compare the link and image URLs, inline code and placeholders (`{name}`, `%s`...) of each chunk with the original. On a difference, retry at temperature 0; on a second difference, fail with `422`.

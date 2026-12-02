@@ -21,11 +21,52 @@ INVARIANTS = [
         r"|%(?:\d+\$)?(?:\([A-Za-z_]\w*\))?[-+#0]?\d*(?:\.\d+)?[sdifuxXeEgGcp@](?![\w'’]))"  # printf: %s %d %1$s %(n)s %.2f %@
     ),
 ]
+LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
 SENTENCE_END = re.compile(r"(?<=[.!?…。！？])\s+")
 
 
+def _indented_code(lines):
+    """Split prose lines into (translatable, text) around CommonMark indented code blocks: 4 spaces or a tab, after
+    a blank line, not inside a list (there indentation continues the item)."""
+    out, buf, code, in_list, prev_blank = [], [], [], False, True
+    for line in lines:
+        blank = not line.strip()
+        indented = line.startswith(("    ", "\t")) and not blank
+        if code:
+            if blank or indented:
+                code.append(line)
+                continue
+            # Blank lines at the end of the block go back to the prose.
+            tail = []
+            while not code[-1].strip():
+                tail.insert(0, code.pop())
+            out.append((False, "\n".join(code)))
+            code, buf = [], tail
+        if indented and prev_blank and not in_list:
+            if buf:
+                out.append((True, "\n".join(buf)))
+                buf = []
+            code = [line]
+            continue
+        if LIST_ITEM.match(line):
+            in_list = True
+        elif not blank and not line.startswith(("  ", "\t")):
+            in_list = False
+        buf.append(line)
+        prev_blank = blank
+    if code:
+        tail = []
+        while not code[-1].strip():
+            tail.insert(0, code.pop())
+        out.append((False, "\n".join(code)))
+        buf = tail
+    if buf:
+        out.append((True, "\n".join(buf)))
+    return out
+
+
 def segments(md: str):
-    """Yield (translatable: bool, text). Fenced code blocks are returned untouched."""
+    """Yield (translatable: bool, text). Fenced and indented code blocks are returned untouched."""
     out, buf, code, fence = [], [], [], None
     for line in md.split("\n"):
         if fence:
@@ -39,7 +80,7 @@ def segments(md: str):
         m = FENCE.match(line)
         if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
             if buf:
-                out.append((True, "\n".join(buf)))
+                out.extend(_indented_code(buf))
                 buf = []
             fence, code = m.group(1), [line]
             continue
@@ -47,7 +88,7 @@ def segments(md: str):
     if code:
         out.append((False, "\n".join(code)))  # unclosed fence: keep as is
     if buf:
-        out.append((True, "\n".join(buf)))
+        out.extend(_indented_code(buf))
     return out
 
 
