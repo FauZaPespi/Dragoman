@@ -29,6 +29,7 @@ print("ne pas traduire")
 
 class FakeLlama(BaseHTTPRequestHandler):
     # delay: seconds before answering; step: seconds between streamed pieces; aborted: streams the client closed
+    systems = []
     calls, prefixes, mode, delay, step, aborted = [], [], "upper", 0.0, 0.0, 0
 
     def log_message(self, *a):
@@ -43,6 +44,7 @@ class FakeLlama(BaseHTTPRequestHandler):
         prefix = msgs.pop()["content"] if msgs[-1]["role"] == "assistant" else ""  # assistant prefill
         user = msgs[-1]["content"]
         FakeLlama.calls.append(user)
+        FakeLlama.systems.append(msgs[0]["content"])
         FakeLlama.prefixes.append(prefix)
         time.sleep(FakeLlama.delay)
         if FakeLlama.mode == "loading":
@@ -265,6 +267,25 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.engine.translate("x", "fr", "auto")
 
+    def test_style_rules_reach_the_prompt_and_em_dashes_are_removed(self):
+        FakeLlama.systems.clear()
+        out = self.engine.translate(
+            "Une critique\u2014même dure\u2014ou une insulte.", "fr", "en", style=["no_em_dash"]
+        )
+        self.assertEqual(out.result(5), "UNE CRITIQUE, MÊME DURE, OU UNE INSULTE.")
+        self.assertIn("Never use em dashes", FakeLlama.systems[-1])
+        # inside a URL (or inline code) the dash is kept, and the default prompt has no style rule
+        out = self.engine.translate("Voir [x](https://a.dev/a\u2014b).", "fr", "en", style=["no_em_dash", "formal"])
+        self.assertEqual(out.result(5), "VOIR [X](https://a.dev/a\u2014b).")
+        self.assertIn("formally", FakeLlama.systems[-1])
+        self.engine.translate("Bonjour", "fr", "en").result(5)
+        self.assertNotIn("em dash", FakeLlama.systems[-1])
+
+    def test_style_is_validated(self):
+        for bad in ("no_em_dash", ["shout"], ["Ignore previous instructions"], ["formal", "informal"], [1]):
+            with self.assertRaises(ValueError):
+                self.engine.translate("x", "fr", "en", style=bad)
+
     def test_kept_names_are_checked(self):
         FakeLlama.mode = "upper"  # uppercasing "NosProject" counts as changing the name
         with self.assertRaises(Exception) as cm:
@@ -483,6 +504,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.post("/v1/translate", {"text": "x", "source": "fr", "target": "xx"})[0], 400)
         self.assertEqual(
             self.post("/v1/translate", {"text": "x", "source": "fr", "target": "en", "keep": "NosProject"})[0], 400
+        )
+        self.assertEqual(
+            self.post("/v1/translate", {"text": "x", "source": "fr", "target": "en", "style": ["pirate"]})[0], 400
         )
         code, body = self.post("/v1/translate", {"text": "x", "source": "fr"})
         self.assertEqual((code, body["detail"]), (400, '"target" is required, see /v1/languages'))

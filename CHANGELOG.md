@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Documentation
 - Calling Dragoman from another Docker Compose project: a shared external network and a fixed container name, instead of joining `dragoman_default` (#20).
 - `"source": "auto"` on `/v1/translate`: the language is detected on the first 500 characters of prose, and the answer says which one (`"source": "fr"`). 10 of 10 test sentences in 10 languages were detected right (#15).
+- `style` on `/v1/translate`: `no_em_dash`, `formal`, `informal`, a fixed list so the prompt cannot be hijacked. Em dashes the model still writes between words become commas (#29).
 
 ## [0.3.0] - 2026-12-02
 

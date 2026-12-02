@@ -5,6 +5,7 @@ import itertools
 import json
 import logging
 import queue
+import re
 import threading
 import time
 import urllib.error
@@ -60,6 +61,13 @@ DETECT = (
     'Answer {"language": "<code>"} with its ISO 639-1 code.'
 )
 DETECT_CHARS = 500
+# Style rules callers may ask for. A fixed list, never free text, so a caller cannot rewrite the prompt.
+STYLES = {
+    "no_em_dash": "Never use em dashes; use a comma, a colon or parentheses instead.",
+    "formal": "Address the reader formally (for example vous, Sie, usted, Lei).",
+    "informal": "Address the reader informally (for example tu, du, tú).",
+}
+EM_DASH = re.compile(r"(?<=\S)\s*\u2014\s*(?=\S)")  # between words: "critique—even" -> "critique, even"
 PRIO_MODERATE, PRIO_TRANSLATE = 0, 10
 MAX_KEEP = 200
 
@@ -348,7 +356,14 @@ class Engine:
         return json.loads(out)["verdict"]
 
     def _translate_chunk(
-        self, chunk: str, src: str, dst: str, keep: tuple[str, ...] = (), stop=None, resume: dict | None = None
+        self,
+        chunk: str,
+        src: str,
+        dst: str,
+        keep: tuple[str, ...] = (),
+        stop=None,
+        resume: dict | None = None,
+        style: tuple[str, ...] = (),
     ) -> str:
         """`resume` survives a pause: which try this is, its token budget and the answer written so far."""
         lead, core, trail = markdown.split_ws(chunk)
@@ -363,6 +378,7 @@ class Engine:
                 if names
                 else ""
             )
+            + "".join(STYLES[s] + " " for s in style)
             + "Do not add notes. Reply with the translation only."
         )
         want = markdown.link_targets(core)
@@ -390,13 +406,20 @@ class Engine:
                 r["budget"] *= 2
                 continue
             out = out.strip()
+            if "no_em_dash" in style:
+                # The prompt asks for it, small models forget: replace what is left, unless it is inside code.
+                fixed = EM_DASH.sub(", ", out)
+                if markdown.link_targets(fixed) == markdown.link_targets(out):
+                    out = fixed
             if markdown.link_targets(out) == want and kept(out):
                 return lead + out + trail
         if finish == "length":
             raise TooLong("the translation did not fit in the token budget; lower chunk_chars")
         raise LinkMismatch("the model changed a link, an image URL, inline code or a kept name twice in a row")
 
-    def _translate(self, job: Job, text: str, src: str, dst: str, keep: tuple[str, ...] = ()) -> str:
+    def _translate(
+        self, job: Job, text: str, src: str, dst: str, keep: tuple[str, ...] = (), style: tuple[str, ...] = ()
+    ) -> str:
         """Runs as a Job: can stop between chunks (or inside one, with preempt="now") and resume where it was."""
         if src == dst:
             return text
@@ -420,7 +443,7 @@ class Engine:
             mid_chunk = self.preempt == "now" and step[4] < MAX_RESTARTS
             try:
                 step[3] = self._translate_chunk(
-                    step[2], src, dst, keep, job.pause if mid_chunk else self.killed, step[5]
+                    step[2], src, dst, keep, job.pause if mid_chunk else self.killed, step[5], style
                 )
             except Paused:
                 step[4] += 1
@@ -458,7 +481,7 @@ class Engine:
     def moderate(self, text: str, alive=None) -> Future:
         return self.submit(PRIO_MODERATE, lambda job: self._moderate(text), "moderate", alive)
 
-    def translate(self, text: str, src: str, dst: str, keep=(), alive=None) -> Future:
+    def translate(self, text: str, src: str, dst: str, keep=(), alive=None, style=()) -> Future:
         """`keep`: names copied as written (product, project, brand names), checked like URLs."""
         for field, code in (("source", src), ("target", dst)):
             if code not in LANGS and not (field == "source" and code == "auto"):
@@ -470,6 +493,11 @@ class Engine:
         ):
             raise ValueError(f"keep: a list of at most {MAX_KEEP} names of 1 to 100 characters")
         terms = tuple(dict.fromkeys(t.strip() for t in keep))
+        if not isinstance(style, (list, tuple)) or not all(isinstance(s, str) and s in STYLES for s in style):
+            raise ValueError(f"style: a list of rules among {', '.join(STYLES)}")
+        if {"formal", "informal"} <= set(style):
+            raise ValueError("style: formal and informal exclude each other")
+        rules = tuple(dict.fromkeys(style))
         if src == dst:
             done = Future()
             done.set_result(text)
@@ -480,6 +508,6 @@ class Engine:
                 job.detected = self._detect(text) if src == "auto" else src
                 job.fut.source = job.detected  # read by the API to answer with the detected language
                 log.info("job language: %s", job.detected)
-            return self._translate(job, text, job.detected, dst, terms)
+            return self._translate(job, text, job.detected, dst, terms, rules)
 
         return self.submit(PRIO_TRANSLATE, run, "translate", alive)
