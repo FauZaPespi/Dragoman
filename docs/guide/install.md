@@ -60,3 +60,18 @@ Use a context of at least 8192 tokens (`-c 8192`). Any instruct model works, but
 ## Exposing it
 
 Dragoman listens on `127.0.0.1` by default. To reach it from other machines, put it behind a reverse proxy with TLS (Caddy, nginx, Traefik), or on a private network. The token protects every POST route but travels in clear text without TLS.
+
+## GPU (optional, not yet verified)
+
+CPU is the default and the only requirement. If you have a GPU, llama.cpp can run the model on it; Dragoman itself does not change. Add one of the override files:
+
+```sh
+docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d   # NVIDIA, needs the NVIDIA Container Toolkit
+docker compose -f compose.yaml -f compose.gpu-vulkan.yaml up -d   # AMD, Intel or NVIDIA through Vulkan
+```
+
+They switch the model image to the official llama.cpp CUDA or Vulkan build of the same pinned version and offload every layer (`GPU_LAYERS=all`; set a number to offload only part of the model). Check the model's log (`docker compose logs llama`) for the offloaded layers.
+
+With a GPU, one job at a time leaves it mostly idle: try `PARALLEL=2`, so moderation runs next to a translation instead of pausing it.
+
+These files have not been tested on real hardware yet ([#16](https://github.com/FauZaPespi/Dragoman/issues/16)). If you run them, please report your GPU, the log line about offloaded layers and the time for `bench/bench.py`.

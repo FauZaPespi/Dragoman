@@ -1,0 +1,15 @@
+# Optional: run the model on an NVIDIA GPU. Needs the NVIDIA Container Toolkit on the host.
+#   docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d
+# Not yet verified on real hardware: see issue #16, and report what you measure.
+services:
+  llama:
+    image: ${LLAMA_IMAGE_GPU:-ghcr.io/ggml-org/llama.cpp:server-cuda-b12855}
+    environment:
+      LLAMA_ARG_N_GPU_LAYERS: ${GPU_LAYERS:-all}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

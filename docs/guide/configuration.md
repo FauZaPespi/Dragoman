@@ -29,6 +29,8 @@ Every option is a flag or an environment variable.
 | `BIND` | `127.0.0.1` | Host address. `0.0.0.0` exposes it: use TLS then. |
 | `PARALLEL` | `1` | Jobs at the same time, for both the API and the model (one slot of 8192 tokens each) |
 | `PREEMPT` | `now` | See `--preempt` |
+| `GPU_LAYERS` | `all` | Only with a GPU override file: layers offloaded to the GPU (`all`, `auto` or a number) |
+| `LLAMA_IMAGE_GPU` | llama.cpp `server-cuda-b12855` or `server-vulkan-b12855` | Only with a GPU override file |
 | `MODEL` | `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | File in `./models` |
 | `DRAGOMAN_VERSION` | `latest` | API image tag, e.g. `0.1.0` to pin a version |
 | `LLAMA_IMAGE` | `ghcr.io/ggml-org/llama.cpp:server-b12855` | Model server image, pinned to a tested build |

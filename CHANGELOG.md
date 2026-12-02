@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Documentation
 - Calling Dragoman from another Docker Compose project: a shared external network and a fixed container name, instead of joining `dragoman_default` (#20).
+- Optional GPU override files, `compose.gpu-nvidia.yaml` (CUDA) and `compose.gpu-vulkan.yaml`, with `GPU_LAYERS`. Not yet verified on real hardware (#16).
 
 ## [0.3.0] - 2026-12-02
 
