@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Placeholders are checked like URLs: `{name}`, `{0}`, `{{ name }}`, `${name}` and printf tokens (`%s`, `%1$d`, `%(name)s`, `%.2f`, `%@`). A translation that loses or changes one is retried, then refused with `422 link_mismatch` (#18).
 
 ### Fixed
+- A text ending with a code block lost its last line break.
 - Indented code blocks (4 spaces or a tab, after a blank line, outside lists) are no longer sent to the model (#14).
 
 ### Documentation

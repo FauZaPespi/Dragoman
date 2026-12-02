@@ -193,6 +193,10 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(out.count("\n"), ARTICLE.count("\n"))
         self.assertFalse(any("ne pas traduire" in c for c in FakeLlama.calls))
 
+    def test_text_ending_with_code_keeps_its_last_line_break(self):
+        for md in ("Texte.\n\n```\nx\n```\n", "Texte.\n\n    code\n"):
+            self.assertEqual(self.engine.translate(md, "fr", "en").result(5), md.replace("Texte", "TEXTE"))
+
     def test_same_language_skips_model(self):
         self.assertEqual(self.engine.translate("Bonjour", "fr", "fr").result(5), "Bonjour")
         self.assertEqual(FakeLlama.calls, [])
