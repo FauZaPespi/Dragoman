@@ -67,7 +67,7 @@ CPU is the default and the only requirement. If you have a GPU, llama.cpp can ru
 
 ```sh
 docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d   # NVIDIA, needs the NVIDIA Container Toolkit
-docker compose -f compose.yaml -f compose.gpu-vulkan.yaml up -d   # AMD, Intel or NVIDIA through Vulkan
+docker compose -f compose.yaml -f compose.gpu-vulkan.yaml up -d   # AMD or Intel through Vulkan (/dev/dri)
 ```
 
 They switch the model image to the official llama.cpp CUDA or Vulkan build of the same pinned version and offload every layer (`GPU_LAYERS=all`; set a number to offload only part of the model). Check the model's log (`docker compose logs llama`) for the offloaded layers.
