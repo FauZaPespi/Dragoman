@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Added
 - Optional GPU override files, `compose.gpu-nvidia.yaml` (CUDA) and `compose.gpu-vulkan.yaml`, with `GPU_LAYERS`. Not yet verified on real hardware (#16).
 - Placeholders are checked like URLs: `{name}`, `{0}`, `{{ name }}`, `${name}` and printf tokens (`%s`, `%1$d`, `%(name)s`, `%.2f`, `%@`). A translation that loses or changes one is retried, then refused with `422 link_mismatch` (#18).
