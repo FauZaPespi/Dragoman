@@ -4,18 +4,40 @@ By default Dragoman only listens on `127.0.0.1`: only programs on the same machi
 
 ## Your app runs in Docker on the same machine
 
-Put both on the same Docker network and call `http://api:8090` (the service name) instead of `127.0.0.1`:
+Put both on a Docker network that belongs to neither stack, and give the API a fixed name. Do not join `dragoman_default`: its name depends on the Dragoman folder, and it disappears with `docker compose down`, after which your app's `docker compose up` fails.
 
-```yaml
-# in your app's compose file
-services:
-  app:
-    networks: [default, dragoman]
-networks:
-  dragoman:
-    external: true
-    name: dragoman_default   # "<folder name>_default" of the Dragoman stack
-```
+1. Create the network once:
+
+   ```sh
+   docker network create dragoman
+   ```
+
+2. In the Dragoman folder, add a `compose.override.yaml` (ignored by git, read by `docker compose` automatically):
+
+   ```yaml
+   services:
+     api:
+       container_name: dragoman-api   # stable host name; the default is "<folder>-api-1"
+       networks: [default, dragoman]
+   networks:
+     dragoman:
+       external: true
+   ```
+
+3. In your app's compose file:
+
+   ```yaml
+   services:
+     app:
+       networks: [default, dragoman]
+       environment:
+         DRAGOMAN_URL: http://dragoman-api:8090
+   networks:
+     dragoman:
+       external: true
+   ```
+
+Run `docker compose up -d` in both folders. Either stack can now be removed and started again in any order. The API port does not need to be published for this; keep `BIND=127.0.0.1` or remove the port in the override.
 
 ## Your app runs on another machine
 
