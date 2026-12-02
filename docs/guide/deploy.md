@@ -37,7 +37,7 @@ Put both on a Docker network that belongs to neither stack, and give the API a f
        external: true
    ```
 
-Run `docker compose up -d` in both folders. Either stack can now be removed and started again in any order. The API port does not need to be published for this; keep `BIND=127.0.0.1` or remove the port in the override.
+Run `docker compose up -d` in both folders. Either stack can now be removed and started again in any order. The API port does not need to be published for this; keep `BIND=127.0.0.1`, or add `ports: !reset []` under `api` in the override to remove it. If you start Dragoman with `-f` files (the GPU overrides), add `-f compose.override.yaml` too: it is only read automatically without `-f`.
 
 ## Your app runs on another machine
 
