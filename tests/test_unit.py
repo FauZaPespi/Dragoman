@@ -47,6 +47,11 @@ class FakeLlama(BaseHTTPRequestHandler):
         time.sleep(FakeLlama.delay)
         if FakeLlama.mode == "loading":
             return self._send({"error": {"message": "Loading model"}}, 503)
+        if FakeLlama.mode == "garbage":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"data: {not json\n\n" if body.get("stream") else b"{not json")
+            return
         if FakeLlama.mode == "context":
             return self._send({"error": {"message": "the request exceeds the available context size"}}, 400)
         finish = "stop"
@@ -192,6 +197,13 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(ModelError) as cm:
             self.engine.moderate("hi").result(5)
         self.assertEqual(cm.exception.kind, "loading")
+
+    def test_unreadable_answer_is_a_model_error(self):
+        FakeLlama.mode = "garbage"
+        for fut in (self.engine.translate("Bonjour", "fr", "en"), self.engine.moderate("hi")):
+            with self.assertRaises(ModelError) as cm:
+                fut.result(5)
+            self.assertEqual(cm.exception.kind, "error")
 
     def test_queue_limit(self):
         engine = Engine(self.engine.url, max_queue=2)

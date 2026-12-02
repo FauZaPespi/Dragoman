@@ -170,6 +170,8 @@ class Engine:
                 else:
                     log.info("job paused: %s %d/%d", job.kind, job.chunk, job.chunks)
                     self.q.put((prio, seq, job))  # same place: it resumes before the jobs that came after it
+                    if self.closing:  # close() ran while it was pausing: fail it like the others
+                        self.close()
             except Exception as e:
                 self._finish(job, exc=e)
             else:
@@ -287,7 +289,10 @@ class Engine:
         body = {"messages": msgs, **extra}
         if stop is None:
             with self._open(body) as r:
-                choice = json.load(r)["choices"][0]
+                try:
+                    choice = json.load(r)["choices"][0]
+                except (ValueError, KeyError, IndexError) as e:
+                    raise ModelError("error", "llama-server sent an unreadable answer") from e
             return prefix + choice["message"]["content"], choice.get("finish_reason", "stop")
         out, finish = [prefix], "stop"
         try:
@@ -301,7 +306,10 @@ class Engine:
                     data = line[5:].strip()
                     if data == b"[DONE]":
                         break
-                    ev = json.loads(data)
+                    try:
+                        ev = json.loads(data)
+                    except ValueError as e:
+                        raise ModelError("error", "llama-server sent an unreadable answer") from e
                     if "error" in ev:
                         raise ModelError("error", "llama-server failed while answering")
                     for choice in ev.get("choices", []):
