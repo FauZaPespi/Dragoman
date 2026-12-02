@@ -296,6 +296,41 @@ class EngineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.engine.translate("x", "fr", "en", style=bad)
 
+    def test_batch_translates_groups_and_checks_each_item(self):
+        items = {f"btn.{i}": f"Bouton {i}" for i in range(6)}
+        items["link"] = "Voir [ici](https://example.com/a)"
+        items["empty"] = "  "
+        out = self.engine.translate_batch(items, "fr", "en").result(5)
+        self.assertEqual(out["errors"], {})
+        self.assertEqual(out["items"]["btn.3"], "BOUTON 3")
+        self.assertEqual(out["items"]["link"], "VOIR [ICI](https://example.com/a)")
+        self.assertEqual(out["items"]["empty"], "  ")
+        self.assertEqual(list(out["items"]), list(items))  # same ids, same order
+        self.assertEqual(len(FakeLlama.calls), 7)  # the blank string never reaches the model
+
+    def test_batch_item_that_fails_alone_gets_its_own_error(self):
+        FakeLlama.mode = "break_links"
+        items = {"ok": "Merci", "bad": "Voir [ici](https://example.com/a)"}
+        out = self.engine.translate_batch(items, "fr", "en").result(5)
+        self.assertEqual(out["errors"]["bad"]["error"], "link_mismatch")
+        self.assertEqual(out["items"], {"ok": "Merci"})  # break_links mode echoes the text
+        self.assertEqual(len(FakeLlama.calls), 3)  # "ok" once, "bad" twice
+
+    def test_batch_is_validated(self):
+        for bad in ([], {}, {"a": 1}, {"a": "x" * 1001}, {"": "x"}, {str(i): "x" for i in range(501)}):
+            with self.assertRaises(ValueError):
+                self.engine.translate_batch(bad, "fr", "en")
+        with self.assertRaises(ValueError):
+            self.engine.translate_batch({"a": "x"}, "auto", "en")  # detection is per text, not per batch
+        with self.assertRaises(ValueError):
+            self.engine.translate_batch({"a": "x"}, "fr", "en", style=["pirate"])
+
+    def test_batch_applies_style(self):
+        FakeLlama.systems.clear()
+        out = self.engine.translate_batch({"a": "un\u2014deux"}, "fr", "en", style=["no_em_dash"]).result(5)
+        self.assertEqual(out["items"], {"a": "UN, DEUX"})
+        self.assertIn("Never use em dashes", FakeLlama.systems[-1])
+
     def test_kept_names_are_checked(self):
         FakeLlama.mode = "upper"  # uppercasing "NosProject" counts as changing the name
         with self.assertRaises(Exception) as cm:
@@ -502,6 +537,13 @@ class ApiTests(unittest.TestCase):
     def test_translate_auto_answers_the_detected_source(self):
         code, body = self.post("/v1/translate", {"text": "Bonjour", "source": "auto", "target": "en"})
         self.assertEqual((code, body), (200, {"text": "BONJOUR", "source": "fr"}))
+
+    def test_batch_route(self):
+        code, body = self.post(
+            "/v1/translate/batch", {"items": {"a": "Oui", "b": "Non"}, "source": "fr", "target": "en"}
+        )
+        self.assertEqual((code, body), (200, {"items": {"a": "OUI", "b": "NON"}, "errors": {}}))
+        self.assertEqual(self.post("/v1/translate/batch", {"items": "Oui", "source": "fr", "target": "en"})[0], 400)
 
     def test_moderate_and_translate(self):
         self.assertEqual(self.post("/v1/moderate", {"text": "t'es un con"}), (200, {"verdict": "insult"}))

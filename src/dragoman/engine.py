@@ -73,6 +73,7 @@ EM_DASH = re.compile(r"(?<=\w)[ \t]*\u2014[ \t]*(?=\w)")
 BARE_URL = re.compile(r"(?:https?://|www\.)\S+")
 PRIO_MODERATE, PRIO_TRANSLATE = 0, 10
 MAX_KEEP = 200
+MAX_BATCH, MAX_BATCH_ITEM = 500, 1000  # strings per batch, characters per string
 
 
 class LinkMismatch(Exception):
@@ -496,21 +497,7 @@ class Engine:
 
     def translate(self, text: str, src: str, dst: str, keep=(), alive=None, style=()) -> Future:
         """`keep`: names copied as written (product, project, brand names), checked like URLs."""
-        for field, code in (("source", src), ("target", dst)):
-            if code not in LANGS and not (field == "source" and code == "auto"):
-                raise ValueError(f"{field}: unsupported language {code!r}, see /v1/languages")
-        if (
-            not isinstance(keep, (list, tuple))
-            or len(keep) > MAX_KEEP
-            or not all(isinstance(t, str) and 0 < len(t.strip()) <= 100 for t in keep)
-        ):
-            raise ValueError(f"keep: a list of at most {MAX_KEEP} names of 1 to 100 characters")
-        terms = tuple(dict.fromkeys(t.strip() for t in keep))
-        if not isinstance(style, (list, tuple)) or not all(isinstance(s, str) and s in STYLES for s in style):
-            raise ValueError(f"style: a list of rules among {', '.join(STYLES)}")
-        if {"formal", "informal"} <= set(style):
-            raise ValueError("style: formal and informal exclude each other")
-        rules = tuple(dict.fromkeys(style))
+        terms, rules = self._check(src, dst, keep, style, auto=True)
         if src == dst:
             done = Future()
             done.set_result(text)
@@ -524,3 +511,76 @@ class Engine:
             return self._translate(job, text, job.detected, dst, terms, rules)
 
         return self.submit(PRIO_TRANSLATE, run, "translate", alive)
+
+    def _check(self, src: str, dst: str, keep, style, auto: bool = False) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Validates languages, `keep` and `style`; returns the names and the rules, stripped and deduplicated."""
+        for field, code in (("source", src), ("target", dst)):
+            if code not in LANGS and not (auto and field == "source" and code == "auto"):
+                raise ValueError(f"{field}: unsupported language {code!r}, see /v1/languages")
+        if (
+            not isinstance(keep, (list, tuple))
+            or len(keep) > MAX_KEEP
+            or not all(isinstance(t, str) and 0 < len(t.strip()) <= 100 for t in keep)
+        ):
+            raise ValueError(f"keep: a list of at most {MAX_KEEP} names of 1 to 100 characters")
+        if not isinstance(style, (list, tuple)) or not all(isinstance(s, str) and s in STYLES for s in style):
+            raise ValueError(f"style: a list of rules among {', '.join(STYLES)}")
+        if {"formal", "informal"} <= set(style):
+            raise ValueError("style: formal and informal exclude each other")
+        return tuple(dict.fromkeys(t.strip() for t in keep)), tuple(dict.fromkeys(style))
+
+    def _batch(self, job: Job, items: dict[str, str], src: str, dst: str, keep, style) -> dict:
+        """Runs as a Job: one model call per string, with the usual prompt and checks. Grouping strings in one JSON
+        call was measured slower (25 s against 17 s for 20 strings): llama-server caches the shared prompt, so a
+        short call costs little. Pausable between strings and inside one."""
+        if job.state is None:
+            job.state = {"keys": list(items), "next": 0, "done": {}, "errors": {}, "pauses": 0, "resume": {}}
+            job.chunks = len(items)
+        st = job.state
+        while st["next"] < len(st["keys"]):
+            if self._should_pause(job):
+                raise Paused()
+            if not job.alive():
+                raise ClientGone("the caller closed its connection")
+            k = st["keys"][st["next"]]
+            mid = self.preempt == "now" and st["pauses"] < MAX_RESTARTS
+            try:
+                st["done"][k] = self._translate_chunk(
+                    items[k], src, dst, keep, job.pause if mid else self.killed, st["resume"], style
+                )
+            except Paused:
+                st["pauses"] += 1
+                raise
+            except (LinkMismatch, TooLong) as e:
+                code = "link_mismatch" if isinstance(e, LinkMismatch) else "too_long"
+                st["errors"][k] = {"error": code, "detail": str(e)}
+            st["next"] += 1
+            st["pauses"], st["resume"] = 0, {}
+            job.chunk += 1
+        return {"items": st["done"], "errors": st["errors"]}
+
+    def translate_batch(self, items, src: str, dst: str, keep=(), alive=None, style=()) -> Future:
+        """Many short strings (buttons, labels): {"id": "text"} in, one request, per-string results and errors."""
+        terms, rules = self._check(src, dst, keep, style)
+        if (
+            not isinstance(items, dict)
+            or not 0 < len(items) <= MAX_BATCH
+            or not all(isinstance(k, str) and 0 < len(k) <= 200 for k in items)
+            or not all(isinstance(v, str) and len(v) <= MAX_BATCH_ITEM for v in items.values())
+        ):
+            raise ValueError(
+                f"items: an object of 1 to {MAX_BATCH} ids (1 to 200 characters) to strings of at most "
+                f"{MAX_BATCH_ITEM} characters; send longer texts to /v1/translate"
+            )
+        todo = {k: v for k, v in items.items() if v.strip()}
+        if src == dst or not todo:
+            done = Future()
+            done.set_result({"items": dict(items), "errors": {}})
+            return done
+
+        def run(job: Job) -> dict:
+            out = self._batch(job, todo, src, dst, terms, rules)
+            out["items"] = {k: out["items"].get(k, v) for k, v in items.items() if k not in out["errors"]}
+            return out
+
+        return self.submit(PRIO_TRANSLATE, run, "batch", alive)
