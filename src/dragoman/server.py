@@ -169,7 +169,10 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
                     if not isinstance(data.get(field), str):
                         raise BadRequest(400, "bad_request", f'"{field}" is required, see /v1/languages')
                 fut = engine.translate(text, data["source"], data["target"], data.get("keep", []), self.alive)
-                return self.send(200, {"text": fut.result()})
+                answer = {"text": fut.result()}
+                if data["source"] == "auto":
+                    answer["source"] = getattr(fut, "source", None)
+                return self.send(200, answer)
             except ClientGone:
                 self.close_connection = True  # dropped before or while it ran: nobody to answer
                 return
