@@ -3,7 +3,7 @@
 POST /v1/moderate  {"text": "..."}                               -> {"verdict": "ok"|"insult"}
 POST /v1/translate {"text": "...", "source": "fr", "target": "en"} -> {"text": "..."}
 GET  /v1/languages                                               -> {"languages": {"fr": "French", ...}}
-GET  /health                                                     -> {"ok": true, "model": true, "queued": 0}
+GET  /health                                         -> {"ok": true, "model": true, "queued": 0, "running": [...]}
 """
 
 import argparse
@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -20,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from . import __version__
-from .engine import LANGS, Engine, LinkMismatch, ModelError, QueueFull, TooLong
+from .engine import LANGS, PREEMPT_MODES, ClientGone, Engine, LinkMismatch, ModelError, QueueFull, TooLong
 
 log = logging.getLogger("dragoman")
 
@@ -38,9 +39,46 @@ class BadRequest(Exception):
         self.code, self.error = code, error
 
 
-def make_handler(engine: Engine, token: str):
+class InFlight:
+    """POST requests not answered yet, so a shutdown can wait for them."""
+
+    def __init__(self):
+        self.n, self.cond = 0, threading.Condition()
+
+    def __enter__(self):
+        with self.cond:
+            self.n += 1
+
+    def __exit__(self, *exc):
+        with self.cond:
+            self.n -= 1
+            self.cond.notify_all()
+
+    def wait(self, timeout: float) -> bool:
+        with self.cond:
+            return self.cond.wait_for(lambda: self.n == 0, timeout)
+
+
+def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
+    inflight = inflight or InFlight()
+
     class Handler(BaseHTTPRequestHandler):
         server_version = f"dragoman/{__version__}"
+
+        def alive(self) -> bool:
+            """False once the caller has closed its connection. It has sent its whole request, so a readable
+            socket means EOF (or a reset): peek without blocking."""
+            sock = self.connection
+            try:
+                sock.setblocking(False)
+                return sock.recv(1, socket.MSG_PEEK) != b""
+            except BlockingIOError:
+                return True
+            except OSError:
+                return False
+            finally:
+                with contextlib.suppress(OSError):
+                    sock.setblocking(True)
 
         def log_message(self, fmt, *args):  # replaced by the access line in send()
             pass
@@ -54,7 +92,15 @@ def make_handler(engine: Engine, token: str):
             started = getattr(self, "started", None)
             took = f"{(time.monotonic() - started) * 1000:.0f}ms" if started else "-"
             # Method, route, status, duration, queue length. Never the body or the token.
-            log.info("%s %s %d %s queued=%d", self.command, self.route, code, took, engine.pending())
+            log.info(
+                "%s %s %d %s queued=%d running=%d",
+                self.command,
+                self.route,
+                code,
+                took,
+                engine.pending(),
+                engine.busy(),
+            )
             self.send_response(code)
             for k, v in headers:
                 self.send_header(k, v)
@@ -71,7 +117,14 @@ def make_handler(engine: Engine, token: str):
             self.started = time.monotonic()
             if self.route == "/health":
                 return self.send(
-                    200, {"ok": True, "model": engine.healthy(), "queued": engine.pending(), "version": __version__}
+                    200,
+                    {
+                        "ok": True,
+                        "model": engine.healthy(),
+                        "queued": engine.pending(),
+                        "running": engine.status(),
+                        "version": __version__,
+                    },
                 )
             if self.route == "/v1/languages":
                 return self.send(200, {"languages": LANGS})
@@ -99,6 +152,10 @@ def make_handler(engine: Engine, token: str):
             return data, text
 
         def do_POST(self):
+            with inflight:
+                self.post()
+
+        def post(self):
             self.started = time.monotonic()
             if token and not hmac.compare_digest(self.headers.get("Authorization", ""), f"Bearer {token}"):
                 return self.send(401, {"error": "unauthorized"})
@@ -107,13 +164,15 @@ def make_handler(engine: Engine, token: str):
             try:
                 data, text = self.read_json()
                 if self.route == "/v1/moderate":
-                    return self.send(200, {"verdict": engine.moderate(text[:4000]).result()})
+                    return self.send(200, {"verdict": engine.moderate(text[:4000], self.alive).result()})
                 for field in ("source", "target"):
                     if not isinstance(data.get(field), str):
                         raise BadRequest(400, "bad_request", f'"{field}" is required, see /v1/languages')
-                return self.send(
-                    200, {"text": engine.translate(text, data["source"], data["target"], data.get("keep", [])).result()}
-                )
+                fut = engine.translate(text, data["source"], data["target"], data.get("keep", []), self.alive)
+                return self.send(200, {"text": fut.result()})
+            except ClientGone:
+                self.close_connection = True  # dropped before or while it ran: nobody to answer
+                return
             except BadRequest as e:
                 return self.send(e.code, {"error": e.error, "detail": str(e)})
             except ValueError as e:
@@ -169,6 +228,25 @@ def parse_args(argv=None):
         default=int(env("MAX_QUEUE", "32")),
         help="jobs allowed to wait before answering 503 [DRAGOMAN_MAX_QUEUE] (default: %(default)s)",
     )
+    p.add_argument(
+        "--parallel",
+        type=int,
+        default=int(env("PARALLEL", "1")),
+        help="jobs run at the same time; match llama-server --parallel [DRAGOMAN_PARALLEL] (default: %(default)s)",
+    )
+    p.add_argument(
+        "--preempt",
+        choices=PREEMPT_MODES,
+        default=env("PREEMPT", "now"),
+        help="when every worker is busy, pause a translation for a moderation: at once, after the current chunk, "
+        "or never [DRAGOMAN_PREEMPT] (default: %(default)s)",
+    )
+    p.add_argument(
+        "--grace",
+        type=float,
+        default=float(env("GRACE", "30")),
+        help="seconds running jobs get to finish on SIGTERM [DRAGOMAN_GRACE] (default: %(default)s)",
+    )
     p.add_argument("--no-token", action="store_true", help="run without API_TOKEN (local testing only)")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args(argv)
@@ -180,17 +258,33 @@ def main(argv=None):
     token = env("API_TOKEN", "") or os.environ.get("API_TOKEN", "")
     if not token and not a.no_token:
         sys.exit("error: set API_TOKEN (or pass --no-token for local testing)")
-    engine = Engine(a.llama_url, a.chunk_chars, max_queue=a.max_queue)
-    srv = ThreadingHTTPServer((a.host, a.port), make_handler(engine, token))
+    engine = Engine(a.llama_url, a.chunk_chars, max_queue=a.max_queue, parallel=a.parallel, preempt=a.preempt)
+    inflight = InFlight()
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(engine, token, inflight))
     srv.daemon_threads = True
 
+    def drain():
+        if not inflight.wait(a.grace):
+            log.warning("grace period of %.0f s over: running jobs get 503", a.grace)
+            engine.abort()
+            inflight.wait(5)
+        srv.shutdown()
+
     def stop(signum, _frame):
-        log.info("got signal %d, stopping: waiting jobs get 503", signum)
+        log.info("got signal %d, stopping: waiting jobs get 503, running ones get %.0f s", signum, a.grace)
         engine.close()
-        threading.Thread(target=srv.shutdown, daemon=True).start()
+        threading.Thread(target=drain, daemon=True).start()
 
     signal.signal(signal.SIGTERM, stop)
-    log.info("dragoman %s on http://%s:%d, model at %s", __version__, a.host, a.port, a.llama_url)
+    log.info(
+        "dragoman %s on http://%s:%d, model at %s, parallel=%d preempt=%s",
+        __version__,
+        a.host,
+        a.port,
+        a.llama_url,
+        a.parallel,
+        a.preempt,
+    )
     with contextlib.suppress(KeyboardInterrupt):
         srv.serve_forever()
 

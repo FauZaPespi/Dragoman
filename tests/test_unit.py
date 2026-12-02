@@ -9,8 +9,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dragoman import markdown
-from dragoman.engine import Engine, ModelError, QueueFull, TooLong
-from dragoman.server import make_handler
+from dragoman.engine import ClientGone, Engine, ModelError, QueueFull, TooLong
+from dragoman.server import InFlight, make_handler
 
 ARTICLE = """# Titre
 
@@ -28,7 +28,8 @@ print("ne pas traduire")
 
 
 class FakeLlama(BaseHTTPRequestHandler):
-    calls, mode, delay = [], "upper", 0.0
+    # delay: seconds before answering; step: seconds between streamed pieces; aborted: streams the client closed
+    calls, prefixes, mode, delay, step, aborted = [], [], "upper", 0.0, 0.0, 0
 
     def log_message(self, *a):
         pass
@@ -38,8 +39,11 @@ class FakeLlama(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        user = body["messages"][-1]["content"]
+        msgs = body["messages"]
+        prefix = msgs.pop()["content"] if msgs[-1]["role"] == "assistant" else ""  # assistant prefill
+        user = msgs[-1]["content"]
         FakeLlama.calls.append(user)
+        FakeLlama.prefixes.append(prefix)
         time.sleep(FakeLlama.delay)
         if FakeLlama.mode == "loading":
             return self._send({"error": {"message": "Loading model"}}, 503)
@@ -55,7 +59,26 @@ class FakeLlama(BaseHTTPRequestHandler):
         else:  # "translate" = uppercase the text but leave URLs alone
             out = markdown.LINK_TARGET.sub(lambda m: m.group(0), user)
             out = "".join(c.upper() if not in_url else c for c, in_url in _mask(out))
-        self._send({"choices": [{"message": {"content": "  " + out + "\n"}, "finish_reason": finish}]})
+        out = "  " + out + "\n"
+        assert out.startswith(prefix), "a prefill must be the start of the answer"
+        if body.get("stream"):
+            return self._stream(out[len(prefix) :], finish)
+        self._send({"choices": [{"message": {"content": out[len(prefix) :]}, "finish_reason": finish}]})
+
+    def _stream(self, out, finish):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        pieces = [out[i : i + 4] for i in range(0, len(out), 4)]
+        try:
+            for i, p in enumerate(pieces):
+                ev = {"choices": [{"delta": {"content": p}, "finish_reason": finish if i == len(pieces) - 1 else None}]}
+                self.wfile.write(b"data: " + json.dumps(ev).encode() + b"\n\n")
+                self.wfile.flush()
+                time.sleep(FakeLlama.step)
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            FakeLlama.aborted += 1
 
     def _send(self, obj, code=200):
         b = json.dumps(obj).encode()
@@ -129,7 +152,8 @@ class EngineTests(unittest.TestCase):
     def setUp(self):
         FakeLlama.calls.clear()
         FakeLlama.mode = "upper"
-        FakeLlama.delay = 0
+        FakeLlama.delay = FakeLlama.step = 0
+        FakeLlama.aborted = 0
 
     def test_translate_keeps_code_links_and_layout(self):
         out = self.engine.translate(ARTICLE, "fr", "en").result(5)
@@ -204,6 +228,164 @@ class EngineTests(unittest.TestCase):
         self.assertLess(FakeLlama.calls.index("sale con"), 3)
 
 
+LONG = "\n\n".join(f"Paragraphe {i}." for i in range(4))  # 4 chunks at chunk_chars=20
+
+
+class SchedulerTests(unittest.TestCase):
+    """Issue #17: a moderation must not wait for a whole translation."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.llama, cls.url = serve(FakeLlama)
+
+    def setUp(self):
+        FakeLlama.calls.clear()
+        FakeLlama.prefixes.clear()
+        FakeLlama.mode = "upper"
+        FakeLlama.delay, FakeLlama.step, FakeLlama.aborted = 0, 0.05, 0
+
+    def engine(self, **kw):
+        return Engine(self.url, chunk_chars=20, **kw)
+
+    def wait_running(self, e, kind="translate", chunk=0):
+        for _ in range(200):
+            if any(j["kind"] == kind and j["chunk"] >= chunk and not j["paused"] for j in e.status()):
+                return
+            time.sleep(0.01)
+        self.fail("job never started")
+
+    def test_moderation_pauses_running_translation_now(self):
+        e = self.engine()
+        t = e.translate(LONG, "fr", "en")
+        self.wait_running(e, chunk=1)
+        time.sleep(0.05)  # in the middle of chunk 2
+        began = time.monotonic()
+        self.assertEqual(e.moderate("sale con").result(5), "insult")
+        self.assertLess(time.monotonic() - began, 0.4)  # the chunk alone streams for ~0.3 s
+        self.assertEqual(t.result(10), LONG.upper())  # resumed, nothing lost or doubled
+        self.assertGreaterEqual(FakeLlama.aborted, 1)
+
+    def test_paused_chunk_continues_from_what_was_written(self):
+        e = self.engine()
+        t = e.translate("Un paragraphe assez long pour être coupé.", "fr", "en")
+        self.wait_running(e)
+        time.sleep(0.15)
+        e.moderate("hi").result(5)
+        self.assertEqual(t.result(10), "UN PARAGRAPHE ASSEZ LONG POUR ÊTRE COUPÉ.")
+        self.assertEqual(FakeLlama.aborted, 1)
+        self.assertTrue(FakeLlama.prefixes[-1].startswith("  UN PA"))  # resumed, not restarted
+
+    def test_queue_is_reordered_and_paused_translation_resumes_first(self):
+        e = self.engine()
+        done = []
+        futs = {"T1": e.translate(LONG, "fr", "en")}
+        self.wait_running(e)
+        futs["T2"] = e.translate("Deux.", "fr", "en")
+        futs["M1"] = e.moderate("un")
+        futs["T3"] = e.translate("Trois.", "fr", "en")
+        futs["M2"] = e.moderate("deux")
+        for name, f in futs.items():
+            f.add_done_callback(lambda _, n=name: done.append(n))
+        for f in futs.values():
+            f.result(10)
+        self.assertEqual(done, ["M1", "M2", "T1", "T2", "T3"])
+
+    def test_preempt_chunk_waits_for_the_chunk_and_wastes_nothing(self):
+        e = self.engine(preempt="chunk")
+        t = e.translate(LONG, "fr", "en")
+        self.wait_running(e, chunk=1)
+        e.moderate("hi").result(5)
+        self.assertEqual(FakeLlama.aborted, 0)
+        self.assertLess(e.status()[0]["chunk"], 4)  # translation was paused, not finished
+        self.assertEqual(t.result(10), LONG.upper())
+
+    def test_preempt_off_keeps_one_job_at_a_time(self):
+        e = self.engine(preempt="off")
+        t = e.translate(LONG, "fr", "en")
+        self.wait_running(e)
+        m = e.moderate("hi")
+        t.result(10)
+        m.result(5)
+        self.assertEqual(FakeLlama.calls[-1], "hi")
+
+    def test_parallel_workers_need_no_pause(self):
+        e = self.engine(parallel=2)
+        t = e.translate(LONG, "fr", "en")
+        self.wait_running(e)
+        e.moderate("hi").result(5)
+        self.assertEqual(FakeLlama.aborted, 0)
+        self.assertFalse(e.status()[0]["paused"])
+        t.result(10)
+
+    def test_translation_is_not_starved_by_moderations(self):
+        e = self.engine()
+        t = e.translate("Un seul paragraphe.", "fr", "en")
+        for _ in range(5):  # a moderation every 30 ms, each one would interrupt the chunk
+            if t.done():
+                break
+            time.sleep(0.03)
+            e.moderate("hi").result(5)
+        self.assertEqual(t.result(10), "UN SEUL PARAGRAPHE.")
+        self.assertLessEqual(FakeLlama.aborted, 2)
+
+    def test_status_shows_progress_never_text(self):
+        e = self.engine()
+        t = e.translate(LONG, "fr", "en")
+        self.wait_running(e, chunk=2)
+        (job,) = e.status()
+        self.assertEqual((job["kind"], job["chunks"], job["paused"]), ("translate", 4, False))
+        self.assertGreaterEqual(job["chunk"], 2)
+        self.assertRegex(job["since"], r"^\d{4}-\d\d-\d\dT")
+        self.assertNotIn("Paragraphe", json.dumps(job))
+        t.result(10)
+        self.assertEqual(e.status(), [])
+
+    def test_job_of_a_gone_client_is_dropped(self):
+        e = self.engine()
+        t = e.translate(LONG, "fr", "en")
+        self.wait_running(e)
+        gone = e.translate("Doublon.", "fr", "en", alive=lambda: False)
+        with self.assertRaises(ClientGone):
+            gone.result(10)
+        t.result(10)
+        self.assertNotIn("Doublon.", FakeLlama.calls)
+
+    def test_running_translation_stops_when_client_leaves(self):
+        e = self.engine()
+        here = [True]
+        t = e.translate(LONG, "fr", "en", alive=lambda: here[0])
+        self.wait_running(e, chunk=1)
+        here[0] = False
+        with self.assertRaises(ClientGone):
+            t.result(10)
+        self.assertLess(len(FakeLlama.calls), 4)
+
+    def test_abort_answers_running_and_paused_jobs(self):
+        e = self.engine()
+        t = e.translate(LONG, "fr", "en")
+        self.wait_running(e)
+        waiting = e.translate("Attente.", "fr", "en")
+        e.close()
+        with self.assertRaises(QueueFull):
+            waiting.result(5)
+        self.assertIsNone(t.exception(0.05) if t.done() else None)  # still running during the grace period
+        e.abort()
+        with self.assertRaises(QueueFull):
+            t.result(5)
+
+    def test_bad_settings(self):
+        with self.assertRaises(ValueError):
+            self.engine(parallel=0)
+        with self.assertRaises(ValueError):
+            self.engine(preempt="sometimes")
+
+    def test_inflight_wait(self):
+        f = InFlight()
+        self.assertTrue(f.wait(0))
+        with f:
+            self.assertFalse(f.wait(0.01))
+
+
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -268,6 +450,32 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(body["ok"])
         self.assertTrue(body["model"])
         self.assertIn("version", body)
+        self.assertEqual(body["running"], [])
+
+    def test_queued_job_is_dropped_when_client_disconnects(self):
+        import socket
+
+        FakeLlama.calls.clear()
+        FakeLlama.delay = 0.4
+        try:
+            first = threading.Thread(
+                target=self.post, args=("/v1/translate", {"text": "Un", "source": "fr", "target": "en"})
+            )
+            first.start()
+            time.sleep(0.1)
+            body = json.dumps({"text": "Abandon", "source": "fr", "target": "en"}).encode()
+            s = socket.create_connection(self.base.removeprefix("http://").split(":"))
+            s.sendall(
+                b"POST /v1/translate HTTP/1.1\r\nAuthorization: Bearer secret\r\nContent-Length: %d\r\n\r\n%s"
+                % (len(body), body)
+            )
+            time.sleep(0.1)
+            s.close()  # the caller timed out while its job was waiting
+            first.join(5)
+            time.sleep(0.2)
+            self.assertNotIn("Abandon", FakeLlama.calls)
+        finally:
+            FakeLlama.delay = 0
 
 
 if __name__ == "__main__":

@@ -1,14 +1,19 @@
-"""Talks to llama-server. One worker, priority queue: moderation jumps ahead of long translations."""
+"""Talks to llama-server. Workers take jobs from a priority queue; moderation pauses a running translation."""
 
+import http.client
 import itertools
 import json
+import logging
 import queue
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import Future
 
 from . import markdown
+
+log = logging.getLogger("dragoman")
 
 LANGS = {
     "fr": "French",
@@ -66,6 +71,10 @@ class QueueFull(Exception):
     pass
 
 
+class ClientGone(Exception):
+    """The caller closed its connection: the job was dropped, there is no one to answer."""
+
+
 class ModelError(Exception):
     """llama-server is down, loading, or failed."""
 
@@ -74,63 +83,181 @@ class ModelError(Exception):
         self.kind = kind  # "loading" | "timeout" | "error"
 
 
+class Paused(Exception):
+    """Raised inside a job asked to make room for a more urgent one. Internal: the job is queued again.
+    `partial` is what the model had written so far; the job continues from it."""
+
+    def __init__(self, partial: str = ""):
+        super().__init__("paused")
+        self.partial = partial
+
+
+PREEMPT_MODES = ("now", "chunk", "off")
+MAX_RESTARTS = 2  # a chunk interrupted this many times runs to the end, so translations always finish
+
+
+class Job:
+    """One request. A translation keeps its finished chunks, so it can be paused and resumed."""
+
+    def __init__(self, kind: str, prio: int, fn, alive=None):
+        self.kind, self.prio, self.fn = kind, prio, fn
+        self.alive = alive or (lambda: True)
+        self.fut = Future()
+        self.pause = threading.Event()  # set by submit() (preemption) or abort() (shutdown)
+        self.since = None
+        self.chunk = self.chunks = 0
+        self.state = None  # owned by fn
+
+    def info(self) -> dict:
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.since)) if self.since else None
+        return {"kind": self.kind, "since": since, "chunk": self.chunk, "chunks": self.chunks}
+
+
 class Engine:
-    def __init__(self, llama_url: str, chunk_chars: int = 2500, timeout: float = 900, max_queue: int = 32):
+    def __init__(
+        self,
+        llama_url: str,
+        chunk_chars: int = 2500,
+        timeout: float = 900,
+        max_queue: int = 32,
+        parallel: int = 1,
+        preempt: str = "now",
+    ):
+        if parallel < 1:
+            raise ValueError("parallel must be at least 1")
+        if preempt not in PREEMPT_MODES:
+            raise ValueError(f"preempt must be one of {', '.join(PREEMPT_MODES)}")
         self.url = llama_url.rstrip("/")
         self.chunk_chars = chunk_chars
         self.timeout = timeout
         self.max_queue = max_queue
+        self.parallel = parallel
+        self.preempt = preempt
         self.closing = False
+        self.killed = threading.Event()  # set by abort(): stops chunks that preemption may not interrupt
         self.q = queue.PriorityQueue()
         self.seq = itertools.count()
-        threading.Thread(target=self._worker, daemon=True).start()
+        self.lock = threading.Lock()
+        self.running: list[Job] = []
+        self.started: list[Job] = []  # running or paused
+        for _ in range(parallel):
+            threading.Thread(target=self._worker, daemon=True).start()
 
     # -- queue ---------------------------------------------------------------
     def _worker(self):
         while True:
-            _, _, fn, fut = self.q.get()
-            if fut.set_running_or_notify_cancel():
-                try:
-                    fut.set_result(fn())
-                except Exception as e:
-                    fut.set_exception(e)
+            prio, seq, job = self.q.get()
+            with self.lock:
+                if job.fut.done():  # failed by close() while paused
+                    continue
+                if job.since is None:
+                    if not job.fut.set_running_or_notify_cancel():
+                        continue
+                    job.since = time.time()
+                    self.started.append(job)
+                    log.info("job start: %s", job.kind)
+                else:
+                    log.info("job resume: %s %d/%d", job.kind, job.chunk, job.chunks)
+                job.pause.clear()
+                self.running.append(job)
+            try:
+                if not job.alive():
+                    raise ClientGone("the caller closed its connection")
+                result = job.fn(job)
+            except Paused:
+                if self.closing:
+                    self._finish(job, exc=QueueFull("shutting down"))
+                else:
+                    log.info("job paused: %s %d/%d", job.kind, job.chunk, job.chunks)
+                    self.q.put((prio, seq, job))  # same place: it resumes before the jobs that came after it
+            except Exception as e:
+                self._finish(job, exc=e)
+            else:
+                self._finish(job, result=result)
+            finally:
+                with self.lock:
+                    self.running.remove(job)
 
-    def submit(self, prio: int, fn) -> Future:
+    def _finish(self, job: Job, result=None, exc=None):
+        with self.lock:
+            if job in self.started:
+                self.started.remove(job)
+        if exc is not None:
+            if isinstance(exc, ClientGone):
+                log.warning("job dropped: %s, the caller went away", job.kind)
+            job.fut.set_exception(exc)
+        else:
+            job.fut.set_result(result)
+
+    def submit(self, prio: int, fn, kind: str = "job", alive=None) -> Future:
         if self.closing:
             raise QueueFull("shutting down")
         if self.q.qsize() >= self.max_queue:
             raise QueueFull(f"{self.max_queue} jobs already waiting")
-        fut = Future()
-        self.q.put((prio, next(self.seq), fn, fut))
-        return fut
+        job = Job(kind, prio, fn, alive)
+        self.q.put((prio, next(self.seq), job))
+        if self.preempt != "off":
+            with self.lock:
+                if len(self.running) >= self.parallel:
+                    # Every worker is busy: ask the least urgent running job that is less urgent than this one to
+                    # pause, so this one starts now instead of after it.
+                    victims = [j for j in self.running if j.prio > prio and not j.pause.is_set()]
+                    if victims:
+                        max(victims, key=lambda j: (j.prio, -j.since)).pause.set()
+        return job.fut
+
+    def _should_pause(self, job: Job) -> bool:
+        """At a chunk boundary: pause if asked, or if a more urgent job waits and no worker is free."""
+        if job.pause.is_set():
+            return True
+        if self.preempt == "off":
+            return False
+        with self.q.mutex:
+            head = self.q.queue[0][0] if self.q.queue else None
+        with self.lock:
+            busy = len(self.running) >= self.parallel
+        return head is not None and head < job.prio and busy
 
     def close(self):
-        """Refuse new jobs and fail the waiting ones. The running job is left to finish."""
+        """Refuse new jobs and fail the waiting and paused ones. Running jobs go on until abort()."""
         self.closing = True
         while True:
             try:
-                *_, fut = self.q.get_nowait()
+                *_, job = self.q.get_nowait()
             except queue.Empty:
-                return
-            if fut.set_running_or_notify_cancel():
-                fut.set_exception(QueueFull("shutting down"))
+                break
+            if job.since is not None:
+                self._finish(job, exc=QueueFull("shutting down"))
+            elif job.fut.set_running_or_notify_cancel():
+                job.fut.set_exception(QueueFull("shutting down"))
+
+    def abort(self):
+        """Stop the running translations at once; their callers get QueueFull. Used when the grace period ends."""
+        self.closing = True
+        self.killed.set()
+        with self.lock:
+            for job in self.running:
+                job.pause.set()
 
     def pending(self) -> int:
         return self.q.qsize()
 
+    def busy(self) -> int:
+        with self.lock:
+            return len(self.running)
+
+    def status(self) -> list[dict]:
+        """Jobs started and not finished (running or paused), oldest first. Never the text."""
+        with self.lock:
+            return [dict(j.info(), paused=j not in self.running) for j in self.started]
+
     # -- llama-server ----------------------------------------------------------
-    def chat(self, system: str, user: str, shots=(), **extra) -> tuple[str, str]:
-        """Returns (content, finish_reason)."""
-        msgs = [{"role": "system", "content": system}]
-        for q, a in shots:
-            msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
-        body = {"messages": msgs + [{"role": "user", "content": user}], **extra}
+    def _open(self, body: dict):
         req = urllib.request.Request(
             f"{self.url}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                choice = json.load(r)["choices"][0]
+            return urllib.request.urlopen(req, timeout=self.timeout)
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:500]
             if e.code == 503:
@@ -144,7 +271,47 @@ class Engine:
             if isinstance(getattr(e, "reason", None), TimeoutError):
                 raise ModelError("timeout", f"no answer within {self.timeout:.0f} s") from e
             raise ModelError("error", "llama-server is unreachable") from e
-        return choice["message"]["content"], choice.get("finish_reason", "stop")
+
+    def chat(
+        self, system: str, user: str, shots=(), stop: threading.Event | None = None, prefix: str = "", **extra
+    ) -> tuple[str, str]:
+        """Returns (content, finish_reason). With `stop`, the answer is streamed and abandoned (Paused, carrying the
+        text so far) as soon as `stop` is set: closing the connection makes llama-server stop generating. `prefix`
+        is an answer started earlier: llama-server continues it (assistant prefill), and the result includes it."""
+        msgs = [{"role": "system", "content": system}]
+        for q, a in shots:
+            msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+        msgs.append({"role": "user", "content": user})
+        if prefix:
+            msgs.append({"role": "assistant", "content": prefix})
+        body = {"messages": msgs, **extra}
+        if stop is None:
+            with self._open(body) as r:
+                choice = json.load(r)["choices"][0]
+            return prefix + choice["message"]["content"], choice.get("finish_reason", "stop")
+        out, finish = [prefix], "stop"
+        try:
+            with self._open(dict(body, stream=True)) as r:
+                for line in r:
+                    if stop.is_set():
+                        raise Paused("".join(out))
+                    line = line.strip()
+                    if not line.startswith(b"data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == b"[DONE]":
+                        break
+                    ev = json.loads(data)
+                    if "error" in ev:
+                        raise ModelError("error", "llama-server failed while answering")
+                    for choice in ev.get("choices", []):
+                        out.append((choice.get("delta") or {}).get("content") or "")
+                        finish = choice.get("finish_reason") or finish
+        except TimeoutError as e:
+            raise ModelError("timeout", f"no answer within {self.timeout:.0f} s") from e
+        except (ConnectionError, http.client.HTTPException) as e:
+            raise ModelError("error", "llama-server closed the connection") from e
+        return "".join(out), finish
 
     def healthy(self) -> bool:
         try:
@@ -166,7 +333,10 @@ class Engine:
         )
         return json.loads(out)["verdict"]
 
-    def _translate_chunk(self, chunk: str, src: str, dst: str, keep: tuple[str, ...] = ()) -> str:
+    def _translate_chunk(
+        self, chunk: str, src: str, dst: str, keep: tuple[str, ...] = (), stop=None, resume: dict | None = None
+    ) -> str:
+        """`resume` survives a pause: which try this is, its token budget and the answer written so far."""
         lead, core, trail = markdown.split_ws(chunk)
         if not core:
             return chunk
@@ -187,11 +357,23 @@ class Engine:
             return all(out.count(t) >= core.count(t) for t in names)
 
         # Two tries: a normal one, then a stricter one. A cut-off answer gets twice the token budget.
-        budget = max(256, len(core))
-        for temp in (0.2, 0.0):
-            out, finish = self.chat(system, core, temperature=temp, max_tokens=budget)
+        r = resume if resume is not None else {}
+        r.setdefault("try", 0)
+        r.setdefault("budget", max(256, len(core)))
+        finish = "stop"
+        while r["try"] < 2:
+            temp = (0.2, 0.0)[r["try"]]
+            try:
+                out, finish = self.chat(
+                    system, core, stop=stop, prefix=r.get("partial", ""), temperature=temp, max_tokens=r["budget"]
+                )
+            except Paused as e:
+                r["partial"] = e.partial
+                raise
+            r["partial"] = ""
+            r["try"] += 1
             if finish == "length":
-                budget *= 2
+                r["budget"] *= 2
                 continue
             out = out.strip()
             if markdown.link_targets(out) == want and kept(out):
@@ -200,23 +382,42 @@ class Engine:
             raise TooLong("the translation did not fit in the token budget; lower chunk_chars")
         raise LinkMismatch("the model changed a link, an image URL, inline code or a kept name twice in a row")
 
-    def _translate(self, text: str, src: str, dst: str, keep: tuple[str, ...] = ()) -> str:
-        if src == dst:
-            return text
-        parts = []
-        for translatable, seg in markdown.segments(text):
-            if not translatable:
-                parts.append(seg)
+    def _translate(self, job: Job, text: str, src: str, dst: str, keep: tuple[str, ...] = ()) -> str:
+        """Runs as a Job: can stop between chunks (or inside one, with preempt="now") and resume where it was."""
+        if job.state is None:
+            # [segment index, translatable, text, result, pauses, resume state] per chunk; segments are joined back with "\n".
+            plan = []
+            for i, (translatable, seg) in enumerate(markdown.segments(text)):
+                for c in markdown.chunks(seg, self.chunk_chars) if translatable else [seg]:
+                    plan.append([i, translatable, c, None if translatable else c, 0, {}])
+            job.state, job.chunks = plan, sum(1 for p in plan if p[1])
+        for step in job.state:
+            if step[3] is not None:
                 continue
-            parts.append(
-                "".join(self._translate_chunk(c, src, dst, keep) for c in markdown.chunks(seg, self.chunk_chars))
-            )
-        return "\n".join(parts)
+            if self._should_pause(job):
+                raise Paused()
+            if not job.alive():
+                raise ClientGone("the caller closed its connection")
+            # A chunk keeps what was written when it is paused, but each pause costs reading the prompt again:
+            # after MAX_RESTARTS pauses, only a shutdown stops it.
+            mid_chunk = self.preempt == "now" and step[4] < MAX_RESTARTS
+            try:
+                step[3] = self._translate_chunk(
+                    step[2], src, dst, keep, job.pause if mid_chunk else self.killed, step[5]
+                )
+            except Paused:
+                step[4] += 1
+                raise
+            job.chunk += 1
+        segs: dict[int, str] = {}
+        for i, _, _, out, *_ in job.state:
+            segs[i] = segs.get(i, "") + out
+        return "\n".join(segs[i] for i in sorted(segs))
 
-    def moderate(self, text: str) -> Future:
-        return self.submit(PRIO_MODERATE, lambda: self._moderate(text))
+    def moderate(self, text: str, alive=None) -> Future:
+        return self.submit(PRIO_MODERATE, lambda job: self._moderate(text), "moderate", alive)
 
-    def translate(self, text: str, src: str, dst: str, keep=()) -> Future:
+    def translate(self, text: str, src: str, dst: str, keep=(), alive=None) -> Future:
         """`keep`: names copied as written (product, project, brand names), checked like URLs."""
         for field, code in (("source", src), ("target", dst)):
             if code not in LANGS:
@@ -228,4 +429,8 @@ class Engine:
         ):
             raise ValueError(f"keep: a list of at most {MAX_KEEP} names of 1 to 100 characters")
         terms = tuple(dict.fromkeys(t.strip() for t in keep))
-        return self.submit(PRIO_TRANSLATE, lambda: self._translate(text, src, dst, terms))
+        if src == dst:
+            done = Future()
+            done.set_result(text)
+            return done
+        return self.submit(PRIO_TRANSLATE, lambda job: self._translate(job, text, src, dst, terms), "translate", alive)
