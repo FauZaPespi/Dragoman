@@ -137,6 +137,20 @@ class MarkdownTests(unittest.TestCase):
         for prose in ("50 % des gens", "100%", "30%de réduction", "50%d'augmentation", 'json {"a": 1}', "a {b c} d"):
             self.assertEqual(markdown.link_targets(prose), [], prose)
 
+    def test_indented_code_is_kept_but_list_continuations_are_prose(self):
+        cases = {
+            "Texte.\n\n    code()\n    x = 1\n\nSuite.": ["    code()\n    x = 1"],
+            "    code au début\n\nTexte": ["    code au début"],
+            "\tavec une tabulation": ["\tavec une tabulation"],
+            "- item\n\n    suite de l'item\n\nFin.": [],  # continuation of the list item
+            "Para\n    pas du code": [],  # an indented line cannot interrupt a paragraph
+            "1. un\n\n    liste\n\nTexte.\n\n    vrai code\n": ["    vrai code"],
+        }
+        for md, code in cases.items():
+            segs = markdown.segments(md)
+            self.assertEqual("\n".join(s for _, s in segs), md)
+            self.assertEqual([s for t, s in segs if not t], code, md)
+
     def test_fences_follow_commonmark(self):
         md = "intro\n````md\n```python\nx = 1\n```\n````\nafter"
         segs = markdown.segments(md)
@@ -178,6 +192,10 @@ class EngineTests(unittest.TestCase):
         self.assertIn("# TITRE", out)
         self.assertEqual(out.count("\n"), ARTICLE.count("\n"))
         self.assertFalse(any("ne pas traduire" in c for c in FakeLlama.calls))
+
+    def test_text_ending_with_code_keeps_its_last_line_break(self):
+        for md in ("Texte.\n\n```\nx\n```\n", "Texte.\n\n    code\n"):
+            self.assertEqual(self.engine.translate(md, "fr", "en").result(5), md.replace("Texte", "TEXTE"))
 
     def test_same_language_skips_model(self):
         self.assertEqual(self.engine.translate("Bonjour", "fr", "fr").result(5), "Bonjour")

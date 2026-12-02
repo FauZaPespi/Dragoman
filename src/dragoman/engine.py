@@ -396,7 +396,8 @@ class Engine:
             # [segment index, translatable, text, result, pauses, resume state] per chunk; segments are joined back with "\n".
             plan = []
             for i, (translatable, seg) in enumerate(markdown.segments(text)):
-                for c in markdown.chunks(seg, self.chunk_chars) if translatable else [seg]:
+                # An empty segment (text ending right after a code block) has no chunk but must keep its place.
+                for c in (markdown.chunks(seg, self.chunk_chars) or [seg]) if translatable else [seg]:
                     plan.append([i, translatable, c, None if translatable else c, 0, {}])
             job.state, job.chunks = plan, sum(1 for p in plan if p[1])
         for step in job.state:
