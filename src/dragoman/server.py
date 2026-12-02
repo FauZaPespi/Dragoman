@@ -168,7 +168,9 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
                 for field in ("source", "target"):
                     if not isinstance(data.get(field), str):
                         raise BadRequest(400, "bad_request", f'"{field}" is required, see /v1/languages')
-                fut = engine.translate(text, data["source"], data["target"], data.get("keep", []), self.alive)
+                fut = engine.translate(
+                    text, data["source"], data["target"], data.get("keep", []), self.alive, data.get("style", [])
+                )
                 answer = {"text": fut.result()}
                 if data["source"] == "auto":
                     answer["source"] = getattr(fut, "source", None)
