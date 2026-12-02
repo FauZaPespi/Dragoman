@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Added
 - `--parallel` (`PARALLEL` in `.env`): jobs run at the same time, one model slot each. `1` (default) suits a small CPU server; a bigger machine can run moderation and translation side by side.
 - `--preempt now|chunk|off`: when every worker is busy, a moderation pauses the running translation (at once, or after the current chunk), which resumes from where it stopped, ahead of the translations that came after it. A chunk is paused at most twice, so translations always finish (#17).
