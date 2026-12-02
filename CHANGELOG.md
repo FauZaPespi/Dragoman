@@ -4,7 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- `--parallel` (`PARALLEL` in `.env`): jobs run at the same time, one model slot each. `1` (default) suits a small CPU server; a bigger machine can run moderation and translation side by side.
+- `--preempt now|chunk|off`: when every worker is busy, a moderation pauses the running translation (at once, or after the current chunk), which resumes from where it stopped, ahead of the translations that came after it. A chunk is paused at most twice, so translations always finish (#17).
+- `/health` lists the jobs started and not finished: `running: [{"kind", "since", "chunk", "chunks", "paused"}]`, never the text. A log line is written when a job starts, is paused or resumes (#28).
+- `--grace` (default 30 s): on SIGTERM, running jobs get that long to finish, then answer `503`. Compose waits 40 s before killing the container (#11).
+
+### Changed
+- The model server is started with an explicit number of slots (`-np`) and 8192 tokens of context per slot.
+- Translations are streamed from llama-server, so a paused or abandoned one stops generating at once.
+
 ### Fixed
+- A moderation waited for the whole running translation, often minutes; it now answers in seconds (#17).
+- A job whose caller has closed its connection is dropped before it starts, and a running translation stops at the next chunk, instead of translating for nobody (#13).
 - A client that went away before its answer (timeout, restart) logged a traceback and a false 500; it is now one warning line.
 
 ### Documentation

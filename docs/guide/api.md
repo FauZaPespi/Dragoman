@@ -35,11 +35,20 @@ What the service guarantees:
 
 Answer: `{"verdict": "insult"}` or `{"verdict": "ok"}`. Only the first 4,000 characters are read.
 
-`insult` means it insults or demeans a person or group, uses slurs, harasses or threatens. Harsh criticism of the work is `ok`. Moderation goes ahead of queued translations and takes 1 to 2 seconds.
+`insult` means it insults or demeans a person or group, uses slurs, harasses or threatens. Harsh criticism of the work is `ok`. Moderation goes ahead of queued translations and, with the default `--preempt now`, pauses a running one, so it answers in a few seconds even during a long translation: see [scheduling](configuration.md#scheduling) for the waits to expect.
 
 ## GET /health
 
-No token. Query strings and a trailing slash are ignored on every route. `{"ok": true, "model": true, "queued": 0, "version": "0.1.0"}`. `model` is false while the model loads or if `llama-server` is down. `queued` counts jobs waiting behind the current one.
+No token. Query strings and a trailing slash are ignored on every route.
+
+```json
+{"ok": true, "model": true, "queued": 1, "version": "0.3.0",
+ "running": [{"kind": "translate", "since": "2026-12-02T09:30:35Z", "chunk": 3, "chunks": 7, "paused": false}]}
+```
+
+`model` is false while the model loads or if `llama-server` is down. `queued` counts jobs waiting to start. `running` lists the jobs started and not finished, oldest first: `kind` is `translate` or `moderate`, `since` is when it started (UTC), `chunk` of `chunks` is how many translation chunks are done, `paused` is true while it makes room for a moderation. It never contains the text.
+
+A caller that closes its connection (timeout, restart) has its job dropped: before it starts, or at the next chunk of a translation. Nothing is answered, and the log says `job dropped`.
 
 ## GET /v1/languages
 

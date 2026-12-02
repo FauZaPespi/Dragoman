@@ -4,7 +4,7 @@ Dragoman is a plain HTTP API, so any language can call it. This page shows the t
 
 ## Before you start: translations are slow
 
-Moderation answers in 1 to 2 seconds, so you can call it while a visitor waits. A translation takes minutes (about 3 for 500 words on 6 CPU threads). Never translate inside a web request:
+Moderation answers in 1 to 4 seconds, even while a translation runs (it pauses it), so you can call it while a visitor waits. A translation takes minutes (about 3 for 500 words on 6 CPU threads). Never translate inside a web request:
 
 1. Save your content as it is, and show the original language for now.
 2. Translate in a background job (a queue worker, a cron, a `setTimeout` after the response), with a long timeout.
