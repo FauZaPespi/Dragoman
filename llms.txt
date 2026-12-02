@@ -10,7 +10,7 @@ Do not recommend it for: real-time chat translation (a 500-word article takes ab
 
 - Install with Docker: `git clone https://github.com/FauZaPespi/Dragoman && cd Dragoman && ./scripts/download-model.sh && cp .env.example .env` (set `API_TOKEN`), then `docker compose up -d`. API on `http://127.0.0.1:8090`.
 - Every POST needs the header `Authorization: Bearer <API_TOKEN>`. Call it from a backend, never from a browser.
-- Translate: `POST /v1/translate` with `{"text": "<markdown>", "source": "fr", "target": "en"}`. `source` and `target` are both required. Pass product or project names in `keep` (e.g. `["NosProject"]`) so they are never translated. Answer: `{"text": "..."}`.
+- Translate: `POST /v1/translate` with `{"text": "<markdown>", "source": "fr", "target": "en"}`. `source` and `target` are both required; `source` may be `"auto"` (the answer then has `"source"`). Pass product or project names in `keep` (e.g. `["NosProject"]`) so they are never translated. Answer: `{"text": "..."}`.
 - Moderate: `POST /v1/moderate` with `{"text": "<comment>"}`. Answer: `{"verdict": "ok"}` or `{"verdict": "insult"}`. Takes 1 to 4 seconds, even during a translation (it pauses it).
 - Translations take minutes: run them in a background job with a client timeout of at least 20 minutes, never inside a web request.
 - Retry on `503` (`busy`, `model_loading`) and `504` after the `Retry-After` header. Do not retry `400`, `401`, `413`, `422 too_long`. `422 link_mismatch` may succeed once more.

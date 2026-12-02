@@ -57,7 +57,9 @@ class FakeLlama(BaseHTTPRequestHandler):
         finish = "stop"
         if FakeLlama.mode == "length" and len(FakeLlama.calls) == 1:
             finish = "length"
-        if "response_format" in body:
+        if "language" in json.dumps(body.get("response_format", {})):
+            out = json.dumps({"language": "en" if "Hello" in user else "fr"})
+        elif "response_format" in body:
             out = json.dumps({"verdict": "insult" if "con" in user else "ok"})
         elif FakeLlama.mode == "break_links":
             out = user.replace("https://example.com/a", "https://example.com/b")
@@ -250,6 +252,18 @@ class EngineTests(unittest.TestCase):
             self.engine.translate("Bonjour {name}, %s", "fr", "en").result(5)
         self.assertEqual(type(cm.exception).__name__, "LinkMismatch")
         self.assertEqual(len(FakeLlama.calls), 2)
+
+    def test_source_auto_detects_on_prose_only(self):
+        f = self.engine.translate("```\nHello code\n```\nBonjour le monde.", "auto", "en")
+        self.assertEqual(f.result(5), "```\nHello code\n```\nBONJOUR LE MONDE.")
+        self.assertEqual(f.source, "fr")
+        self.assertEqual(FakeLlama.calls[0], "Bonjour le monde.")  # the detection sample left the code out
+        FakeLlama.calls.clear()
+        f = self.engine.translate("Hello world.", "auto", "en")
+        self.assertEqual((f.result(5), f.source), ("Hello world.", "en"))  # already in the target language
+        self.assertEqual(len(FakeLlama.calls), 1)
+        with self.assertRaises(ValueError):
+            self.engine.translate("x", "fr", "auto")
 
     def test_kept_names_are_checked(self):
         FakeLlama.mode = "upper"  # uppercasing "NosProject" counts as changing the name
@@ -453,6 +467,10 @@ class ApiTests(unittest.TestCase):
 
     def test_auth(self):
         self.assertEqual(self.post("/v1/moderate", {"text": "hi"}, token="nope")[0], 401)
+
+    def test_translate_auto_answers_the_detected_source(self):
+        code, body = self.post("/v1/translate", {"text": "Bonjour", "source": "auto", "target": "en"})
+        self.assertEqual((code, body), (200, {"text": "BONJOUR", "source": "fr"}))
 
     def test_moderate_and_translate(self):
         self.assertEqual(self.post("/v1/moderate", {"text": "t'es un con"}), (200, {"verdict": "insult"}))

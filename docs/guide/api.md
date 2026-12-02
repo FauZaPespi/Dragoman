@@ -11,7 +11,7 @@ JSON in, JSON out. POST routes need `Authorization: Bearer <token>`. Bodies are 
 | Field | | |
 |---|---|---|
 | `text` | required | Markdown or plain text |
-| `source` | required | Language code, see `/v1/languages` |
+| `source` | required | Language code, see `/v1/languages`, or `auto` to detect it. The answer then also has `"source": "<detected code>"`. Detection reads the first 500 characters of prose (code blocks left out) in one short model call; a text already in the target language comes back unchanged. |
 | `target` | required | Language code |
 | `keep` | optional | Names to copy exactly, never translate: your product, project or brand names. Up to 200, each 1 to 100 characters. Example: `["NosProject", "fauza.dev"]` |
 
