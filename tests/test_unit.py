@@ -59,6 +59,8 @@ class FakeLlama(BaseHTTPRequestHandler):
         finish = "stop"
         if FakeLlama.mode == "length" and len(FakeLlama.calls) == 1:
             finish = "length"
+        if FakeLlama.mode == "bad_content":  # valid envelope, content that is not the JSON asked for
+            return self._send({"choices": [{"message": {"content": "sure! ok"}, "finish_reason": "stop"}]})
         if "language" in json.dumps(body.get("response_format", {})):
             out = json.dumps({"language": "en" if "Hello" in user else "fr"})
         elif "response_format" in body:
@@ -236,6 +238,18 @@ class EngineTests(unittest.TestCase):
             with self.assertRaises(ModelError) as cm:
                 fut.result(5)
             self.assertEqual(cm.exception.kind, "error")
+
+    def test_moderation_is_accepted_when_translations_fill_the_queue(self):
+        engine = Engine(self.engine.url, max_queue=1, preempt="off")
+        FakeLlama.delay = 0.3
+        futs = [engine.translate("running", "fr", "en")]
+        time.sleep(0.1)
+        futs.append(engine.translate("waiting", "fr", "en"))
+        with self.assertRaises(QueueFull):
+            engine.translate("one too many", "fr", "en")
+        self.assertEqual(engine.moderate("hi").result(5), "ok")
+        for f in futs:
+            f.result(5)
 
     def test_queue_limit(self):
         engine = Engine(self.engine.url, max_queue=2)
@@ -544,6 +558,13 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual((code, body), (200, {"items": {"a": "OUI", "b": "NON"}, "errors": {}}))
         self.assertEqual(self.post("/v1/translate/batch", {"items": "Oui", "source": "fr", "target": "en"})[0], 400)
+
+    def test_unreadable_model_answer_is_502_not_400(self):
+        FakeLlama.mode = "bad_content"
+        try:
+            self.assertEqual(self.post("/v1/moderate", {"text": "hi"})[1]["error"], "model_unavailable")
+        finally:
+            FakeLlama.mode = "upper"
 
     def test_moderate_and_translate(self):
         self.assertEqual(self.post("/v1/moderate", {"text": "t'es un con"}), (200, {"verdict": "insult"}))

@@ -11,7 +11,7 @@ Every option is a flag or an environment variable.
 | `--port` | `DRAGOMAN_PORT` | `8090` | Listen port |
 | `--llama-url` | `DRAGOMAN_LLAMA_URL` | `http://127.0.0.1:8080` | Where `llama-server` answers |
 | `--chunk-chars` | `DRAGOMAN_CHUNK_CHARS` | `2500` | Max characters sent to the model per translation request |
-| `--max-queue` | `DRAGOMAN_MAX_QUEUE` | `32` | Jobs allowed to wait; more get `503 busy` |
+| `--max-queue` | `DRAGOMAN_MAX_QUEUE` | `32` | Jobs allowed to wait, per kind (moderations, translations); more get `503 busy` |
 | `--parallel` | `DRAGOMAN_PARALLEL` | `1` | Jobs run at the same time. Must match `llama-server --parallel` (`-np`). |
 | `--preempt` | `DRAGOMAN_PREEMPT` | `now` | When every worker is busy and a moderation arrives: `now` pauses the running translation at once, `chunk` after the current chunk, `off` never. See [scheduling](#scheduling). |
 | `--grace` | `DRAGOMAN_GRACE` | `30` | Seconds running jobs get to finish on SIGTERM before they answer `503` |

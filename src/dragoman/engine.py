@@ -212,8 +212,11 @@ class Engine:
     def submit(self, prio: int, fn, kind: str = "job", alive=None) -> Future:
         if self.closing:
             raise QueueFull("shutting down")
-        if self.q.qsize() >= self.max_queue:
-            raise QueueFull(f"{self.max_queue} jobs already waiting")
+        # Each priority has its own limit, so a backlog of translations never refuses a moderation.
+        with self.q.mutex:
+            same = sum(1 for p, *_ in self.q.queue if p == prio)
+        if same >= self.max_queue:
+            raise QueueFull(f"{self.max_queue} jobs of this kind already waiting")
         job = Job(kind, prio, fn, alive)
         self.q.put((prio, next(self.seq), job))
         if self.preempt != "off":
@@ -357,7 +360,10 @@ class Engine:
             max_tokens=20,
             response_format={"type": "json_schema", "json_schema": {"schema": SCHEMA}},
         )
-        return json.loads(out)["verdict"]
+        try:
+            return json.loads(out)["verdict"]
+        except (ValueError, KeyError, TypeError) as e:
+            raise ModelError("error", "llama-server sent an unreadable answer") from e
 
     def _translate_chunk(
         self,
