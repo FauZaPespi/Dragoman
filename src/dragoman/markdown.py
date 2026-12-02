@@ -18,7 +18,7 @@ INVARIANTS = [
         r"(\{\{\s*[A-Za-z_][\w.]*\s*\}\}"  # {{name}} (Handlebars, Vue, Jinja)
         r"|\$\{[^{}\s]+\}"  # ${name} (JS template, shell)
         r"|\{[A-Za-z_]\w*\}|\{\d+\}"  # {name}, {0} (Python, ICU, i18next with custom braces)
-        r"|%(?:\d+\$)?(?:\([A-Za-z_]\w*\))?[-+#0]?\d*(?:\.\d+)?[sdifuxXeEgGcp@](?!\w))"  # printf: %s %d %1$s %(n)s %.2f %@
+        r"|%(?:\d+\$)?(?:\([A-Za-z_]\w*\))?[-+#0]?\d*(?:\.\d+)?[sdifuxXeEgGcp@](?![\w'’]))"  # printf: %s %d %1$s %(n)s %.2f %@
     ),
 ]
 SENTENCE_END = re.compile(r"(?<=[.!?…。！？])\s+")

@@ -134,7 +134,7 @@ class MarkdownTests(unittest.TestCase):
             sorted(["{name}", "{{ user.name }}", "${total}", "{0}", "%s", "%1$d", "%(n)s", "%.2f", "%@"]),
         )
         # percentages and JSON in prose are not placeholders
-        for prose in ("50 % des gens", "100%", "30%de réduction", 'json {"a": 1}', "a {b c} d"):
+        for prose in ("50 % des gens", "100%", "30%de réduction", "50%d'augmentation", 'json {"a": 1}', "a {b c} d"):
             self.assertEqual(markdown.link_targets(prose), [], prose)
 
     def test_fences_follow_commonmark(self):
