@@ -67,7 +67,10 @@ STYLES = {
     "formal": "Address the reader formally (for example vous, Sie, usted, Lei).",
     "informal": "Address the reader informally (for example tu, du, tú).",
 }
-EM_DASH = re.compile(r"(?<=\S)\s*\u2014\s*(?=\S)")  # between words: "critique—even" -> "critique, even"
+# Between two words on one line: "critique—even" -> "critique, even". Never across a line break (dialogue lines
+# start with a dash), never in a table cell or alone.
+EM_DASH = re.compile(r"(?<=\w)[ \t]*\u2014[ \t]*(?=\w)")
+BARE_URL = re.compile(r"(?:https?://|www\.)\S+")
 PRIO_MODERATE, PRIO_TRANSLATE = 0, 10
 MAX_KEEP = 200
 
@@ -407,10 +410,9 @@ class Engine:
                 continue
             out = out.strip()
             if "no_em_dash" in style:
-                # The prompt asks for it, small models forget: replace what is left, unless it is inside code.
-                fixed = EM_DASH.sub(", ", out)
-                if markdown.link_targets(fixed) == markdown.link_targets(out):
-                    out = fixed
+                # The prompt asks for it, small models forget: replace what is left, except inside URLs, code,
+                # placeholders and kept names.
+                out = self._drop_em_dashes(out, names)
             if markdown.link_targets(out) == want and kept(out):
                 return lead + out + trail
         if finish == "length":
@@ -477,6 +479,17 @@ class Engine:
         if code not in LANGS:
             raise ModelError("error", f"llama-server detected an unsupported language {code!r}")
         return code
+
+    @staticmethod
+    def _drop_em_dashes(text: str, names=()) -> str:
+        protected = [m.span() for rx in markdown.INVARIANTS for m in rx.finditer(text)]
+        protected += [m.span() for m in BARE_URL.finditer(text)]
+        protected += [m.span() for n in names for m in re.finditer(re.escape(n), text)]
+
+        def repl(m):
+            return m.group(0) if any(a <= m.start() < b for a, b in protected) else ", "
+
+        return EM_DASH.sub(repl, text)
 
     def moderate(self, text: str, alive=None) -> Future:
         return self.submit(PRIO_MODERATE, lambda job: self._moderate(text), "moderate", alive)

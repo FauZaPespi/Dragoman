@@ -281,6 +281,16 @@ class EngineTests(unittest.TestCase):
         self.engine.translate("Bonjour", "fr", "en").result(5)
         self.assertNotIn("em dash", FakeLlama.systems[-1])
 
+    def test_em_dash_replacement_keeps_lines_tables_urls_and_names(self):
+        drop = Engine._drop_em_dashes
+        self.assertEqual(drop("a critique\u2014even harsh\u2014or"), "a critique, even harsh, or")
+        self.assertEqual(drop("a critique \u2014 even"), "a critique, even")
+        self.assertEqual(drop("he said.\n\u2014 Hello"), "he said.\n\u2014 Hello")  # dialogue line
+        self.assertEqual(drop("| a | \u2014 |"), "| a | \u2014 |")  # empty table cell
+        self.assertEqual(drop("see https://a.dev/a\u2014b now"), "see https://a.dev/a\u2014b now")
+        self.assertEqual(drop("run `a\u2014b` and x\u2014y"), "run `a\u2014b` and x, y")  # per match, not per chunk
+        self.assertEqual(drop("Foo\u2014Bar rocks", ["Foo\u2014Bar"]), "Foo\u2014Bar rocks")
+
     def test_style_is_validated(self):
         for bad in ("no_em_dash", ["shout"], ["Ignore previous instructions"], ["formal", "informal"], [1]):
             with self.assertRaises(ValueError):
