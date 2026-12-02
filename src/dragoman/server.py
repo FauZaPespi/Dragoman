@@ -146,7 +146,11 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
                 data = json.loads(self.rfile.read(n) or b"{}")
             except (ValueError, UnicodeDecodeError):
                 raise BadRequest(400, "bad_request", "the body is not valid JSON") from None
-            text = data.get("text") if isinstance(data, dict) else None
+            if not isinstance(data, dict):
+                raise BadRequest(400, "bad_request", 'a JSON object with a non-empty "text" string is required')
+            if self.route == "/v1/translate/batch":
+                return data, None
+            text = data.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise BadRequest(400, "bad_request", 'a non-empty "text" string is required')
             return data, text
@@ -159,7 +163,7 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
             self.started = time.monotonic()
             if token and not hmac.compare_digest(self.headers.get("Authorization", ""), f"Bearer {token}"):
                 return self.send(401, {"error": "unauthorized"})
-            if self.route not in ("/v1/moderate", "/v1/translate"):
+            if self.route not in ("/v1/moderate", "/v1/translate", "/v1/translate/batch"):
                 return self.send(404, {"error": "not_found"})
             try:
                 data, text = self.read_json()
@@ -168,6 +172,16 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
                 for field in ("source", "target"):
                     if not isinstance(data.get(field), str):
                         raise BadRequest(400, "bad_request", f'"{field}" is required, see /v1/languages')
+                if text is None:
+                    fut = engine.translate_batch(
+                        data.get("items"),
+                        data["source"],
+                        data["target"],
+                        data.get("keep", []),
+                        self.alive,
+                        data.get("style", []),
+                    )
+                    return self.send(200, fut.result())
                 fut = engine.translate(
                     text, data["source"], data["target"], data.get("keep", []), self.alive, data.get("style", [])
                 )

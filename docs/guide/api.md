@@ -28,6 +28,26 @@ What the service guarantees:
 - Every name in `keep` that appears in the input appears as many times in the answer, unchanged (case-sensitive). Without `keep`, a small model may translate a name that looks like words, such as NosProject into OurProject.
 - An answer cut off by the token limit is never returned: Dragoman retries with twice the budget, then answers `422 too_long`.
 
+## POST /v1/translate/batch
+
+Many short strings, such as an interface's buttons and labels, in one request.
+
+```json
+{"items": {"nav.save": "Enregistrer", "greeting": "Bonjour {name} !"}, "source": "fr", "target": "en"}
+```
+
+`items` maps your ids to strings: up to 500, each at most 1,000 characters (longer texts go to `/v1/translate`). `source`, `target`, `keep` and `style` work as on `/v1/translate`; `source` cannot be `auto`. The body limit (512 KB) still applies, so 500 strings of 1,000 non-ASCII characters may need two requests.
+
+Answer, always `200` once the batch has run:
+
+```json
+{"items": {"nav.save": "Save", "greeting": "Hello {name}!"}, "errors": {}}
+```
+
+A string that fails the checks twice is left out of `items` and listed in `errors` with the same codes as `/v1/translate`, e.g. `{"greeting": {"error": "link_mismatch", "detail": "..."}}`; the others are still translated. Blank strings come back as they are.
+
+Each string is one model call with the usual prompt and checks; on 4 CPU threads, 20 short strings take about 17 s. A batch is one job in the queue: it pauses for moderations like a translation, and `/health` shows its progress as `chunk` of `chunks`. Strings are translated without the others as context, so a word with several meanings may come out in the wrong sense ("Paramètres" gave "Parameters", not "Settings"): review the result once.
+
 ## POST /v1/moderate
 
 ```json
