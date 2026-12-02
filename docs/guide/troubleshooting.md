@@ -1,5 +1,7 @@
 # Troubleshooting
 
+**A translation seems stuck.** `GET /health` shows it under `running`, with `chunk` of `chunks` done and whether it is `paused` for a moderation. The log has a line when a job starts, pauses and resumes.
+
 **`curl: (7) Failed to connect` or `connection reset` right after starting.** The model takes 10 to 60 seconds to load. Wait until `docker compose ps` shows `healthy`, or `/health` answers `"model": true`.
 
 **`401 unauthorized`.** The header must be exactly `Authorization: Bearer <token>`, with the token from `.env`. After changing `.env`, run `docker compose up -d` again.

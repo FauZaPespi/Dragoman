@@ -25,3 +25,13 @@ cd bench && python3 bench.py Model-A.gguf       # just one
 ```
 
 Translations are saved in `bench/results/` so you can read them, not only count them.
+
+## Moderation during a translation
+
+4 threads, Qwen3 4B Q4_K_M, `bench/article-fr.md` translated to English, a comment moderated 20 s after the start (2026-12-02, release 0.3.0).
+
+| Setup | Moderation | Translation |
+|---|---|---|
+| `PARALLEL=1`, `PREEMPT=off` (before 0.3.0) | 256 s | 274 s |
+| `PARALLEL=1`, `PREEMPT=now`, two moderations | 2.2 s, 2.3 s | 318 s |
+| `PARALLEL=2` (two slots, same 4 threads) | 20 s | not slowed by a pause |

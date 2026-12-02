@@ -78,13 +78,16 @@ API_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
 DRAGOMAN_PORT=8090
 DRAGOMAN_THREADS=${DRAGOMAN_THREADS:-$(( $(cores) / 2 > 0 ? $(cores) / 2 : 1 ))}
 DRAGOMAN_LLAMA_URL=http://127.0.0.1:8091
+# Jobs at the same time; give the model 8192 tokens per job: DRAGOMAN_CONTEXT = 8192 x DRAGOMAN_PARALLEL
+DRAGOMAN_PARALLEL=1
+DRAGOMAN_CONTEXT=8192
 CFG
 }
 cat > "$BIN_DIR/dragoman-up" <<RUN
 #!/usr/bin/env sh
 # Starts llama-server and the API in the foreground. Ctrl+C stops both.
 set -a; . "$DRAGOMAN_HOME/env"; set +a
-"$LLAMA" -m "$M" -t "\$DRAGOMAN_THREADS" -c 8192 --host 127.0.0.1 --port 8091 --log-disable &
+"$LLAMA" -m "$M" -t "\$DRAGOMAN_THREADS" -np "\${DRAGOMAN_PARALLEL:-1}" -c "\${DRAGOMAN_CONTEXT:-8192}" --host 127.0.0.1 --port 8091 --log-disable &
 LLAMA_PID=\$!
 trap 'kill \$LLAMA_PID 2>/dev/null' EXIT INT TERM
 "$DRAGOMAN_HOME/venv/bin/dragoman"
@@ -98,8 +101,9 @@ if [ "$SERVICE" = 1 ]; then
 [Unit]
 Description=dragoman model (llama-server)
 [Service]
+Environment=DRAGOMAN_PARALLEL=1 DRAGOMAN_CONTEXT=8192
 EnvironmentFile=$DRAGOMAN_HOME/env
-ExecStart=$LLAMA -m $M -t \${DRAGOMAN_THREADS} -c 8192 --host 127.0.0.1 --port 8091
+ExecStart=$LLAMA -m $M -t \${DRAGOMAN_THREADS} -np \${DRAGOMAN_PARALLEL} -c \${DRAGOMAN_CONTEXT} --host 127.0.0.1 --port 8091
 Nice=10
 Restart=on-failure
 [Install]
@@ -113,6 +117,7 @@ After=dragoman-llama.service
 [Service]
 EnvironmentFile=$DRAGOMAN_HOME/env
 ExecStart=$DRAGOMAN_HOME/venv/bin/dragoman
+TimeoutStopSec=40
 Restart=on-failure
 [Install]
 WantedBy=default.target

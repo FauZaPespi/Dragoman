@@ -3,8 +3,8 @@
 services:
   llama:
     image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-b12855}  # pinned: bump on purpose, after the live tests
-    command: ["-m", "/models/${MODEL:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}", "-t", "${THREADS:-4}", "-c", "8192",
-              "--host", "0.0.0.0", "--port", "8080"]
+    command: ["-m", "/models/${MODEL:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}", "-t", "${THREADS:-4}",
+              "-np", "${PARALLEL:-1}", "-kvu", "--kv-unified-per-slot", "8192", "--host", "0.0.0.0", "--port", "8080"]
     volumes: ["./models:/models:ro"]
     cpus: ${THREADS:-4}
     cpu_shares: 256
@@ -19,8 +19,11 @@ services:
     image: ghcr.io/fauzapespi/dragoman:${DRAGOMAN_VERSION:-latest}
     environment:
       DRAGOMAN_LLAMA_URL: http://llama:8080
+      DRAGOMAN_PARALLEL: ${PARALLEL:-1}
+      DRAGOMAN_PREEMPT: ${PREEMPT:-now}
       API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env (see .env.example)}
     ports: ["${BIND:-127.0.0.1}:${PORT:-8090}:8090"]
     depends_on: {llama: {condition: service_healthy}}
     mem_limit: 128m
+    stop_grace_period: 40s  # DRAGOMAN_GRACE (30 s) for running jobs, then 503
     restart: unless-stopped
