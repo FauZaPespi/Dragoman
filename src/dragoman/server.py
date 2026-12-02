@@ -159,6 +159,14 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
             with inflight:
                 self.post()
 
+        def submit(self, fn, *args):
+            """Validation errors from the engine are the caller's fault (400); a ValueError raised later, while the
+            job runs, is ours and must not be reported as a bad request."""
+            try:
+                return fn(*args)
+            except ValueError as e:
+                raise BadRequest(400, "bad_request", str(e)) from None
+
         def post(self):
             self.started = time.monotonic()
             if token and not hmac.compare_digest(self.headers.get("Authorization", ""), f"Bearer {token}"):
@@ -168,12 +176,13 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
             try:
                 data, text = self.read_json()
                 if self.route == "/v1/moderate":
-                    return self.send(200, {"verdict": engine.moderate(text[:4000], self.alive).result()})
+                    return self.send(200, {"verdict": self.submit(engine.moderate, text[:4000], self.alive).result()})
                 for field in ("source", "target"):
                     if not isinstance(data.get(field), str):
                         raise BadRequest(400, "bad_request", f'"{field}" is required, see /v1/languages')
                 if text is None:
-                    fut = engine.translate_batch(
+                    fut = self.submit(
+                        engine.translate_batch,
                         data.get("items"),
                         data["source"],
                         data["target"],
@@ -182,8 +191,14 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
                         data.get("style", []),
                     )
                     return self.send(200, fut.result())
-                fut = engine.translate(
-                    text, data["source"], data["target"], data.get("keep", []), self.alive, data.get("style", [])
+                fut = self.submit(
+                    engine.translate,
+                    text,
+                    data["source"],
+                    data["target"],
+                    data.get("keep", []),
+                    self.alive,
+                    data.get("style", []),
                 )
                 answer = {"text": fut.result()}
                 if data["source"] == "auto":
@@ -194,8 +209,6 @@ def make_handler(engine: Engine, token: str, inflight: InFlight | None = None):
                 return
             except BadRequest as e:
                 return self.send(e.code, {"error": e.error, "detail": str(e)})
-            except ValueError as e:
-                return self.send(400, {"error": "bad_request", "detail": str(e)})
             except QueueFull as e:
                 return self.send(503, {"error": "busy", "detail": str(e)}, [("Retry-After", "30")])
             except LinkMismatch as e:

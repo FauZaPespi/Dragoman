@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `POST /v1/translate/batch`: up to 500 short strings in one request, with per-string results and errors. Grouping strings into one model call was measured slower than one short call each, so each string is its own call (#19).
 
 ### Fixed
+- `--max-queue` now counts each kind of job apart: a backlog of translations no longer refuses moderations with `503`.
+- An unreadable answer from the model during a job was reported as `400 bad_request`; it is `502 model_unavailable`.
 - A text ending with a code block lost its last line break.
 - Indented code blocks (4 spaces or a tab, after a blank line, outside lists) are no longer sent to the model (#14).
 

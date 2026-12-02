@@ -156,6 +156,7 @@ class Engine:
         self.q = queue.PriorityQueue()
         self.seq = itertools.count()
         self.lock = threading.Lock()
+        self.admit = threading.Lock()
         self.running: list[Job] = []
         self.started: list[Job] = []  # running or paused
         for _ in range(parallel):
@@ -212,10 +213,14 @@ class Engine:
     def submit(self, prio: int, fn, kind: str = "job", alive=None) -> Future:
         if self.closing:
             raise QueueFull("shutting down")
-        if self.q.qsize() >= self.max_queue:
-            raise QueueFull(f"{self.max_queue} jobs already waiting")
+        # Each priority has its own limit, so a backlog of translations never refuses a moderation.
         job = Job(kind, prio, fn, alive)
-        self.q.put((prio, next(self.seq), job))
+        with self.admit:  # count and put as one step, so two callers cannot both take the last place
+            with self.q.mutex:
+                same = sum(1 for p, *_ in self.q.queue if p == prio)
+            if same >= self.max_queue:
+                raise QueueFull(f"{self.max_queue} jobs of this kind already waiting")
+            self.q.put((prio, next(self.seq), job))
         if self.preempt != "off":
             with self.lock:
                 if len(self.running) >= self.parallel:
@@ -357,7 +362,10 @@ class Engine:
             max_tokens=20,
             response_format={"type": "json_schema", "json_schema": {"schema": SCHEMA}},
         )
-        return json.loads(out)["verdict"]
+        try:
+            return json.loads(out)["verdict"]
+        except (ValueError, KeyError, TypeError) as e:
+            raise ModelError("error", "llama-server sent an unreadable answer") from e
 
     def _translate_chunk(
         self,

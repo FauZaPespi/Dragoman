@@ -6,7 +6,7 @@
 
 **`401 unauthorized`.** The header must be exactly `Authorization: Bearer <token>`, with the token from `.env`. After changing `.env`, run `docker compose up -d` again.
 
-**`503 busy`.** More than 32 jobs are waiting. Slow down, or raise `--max-queue` if you know your batches.
+**`503 busy`.** More than 32 jobs of the same kind (moderations, or translations) are waiting. Slow down, or raise `--max-queue` if you know your batches.
 
 **`504 model_timeout` on long articles.** One chunk took over 15 minutes, usually because the machine is overloaded. Lower `THREADS` competition (other heavy services) or `--chunk-chars`.
 
