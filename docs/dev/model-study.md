@@ -26,11 +26,6 @@ This page separates what was **measured or checked** from what is **expected and
 
 Start with 1 and 2. They need no training, are one compose flag each, and are measured with the existing benchmark. Collect the dataset for 3 in parallel: translations that passed every check, plus the moderation verdicts that were reviewed. Decide on 3 once numbers from 1 and 2 are in and if CPU speed is still the main complaint (the GPU option of #16 is the other route).
 
-Open questions for the maintainer:
-- Budget for a few hours of a rented GPU, if we go to 3?
-- Which quality drop is acceptable in exchange for speed, and in which languages?
-- Should a derived model be published (Hugging Face), with the Apache-2.0 notice, or kept for this project only?
-
 ## Measured (2026-12-02)
 
 Test llama-server limited to 4 CPUs on the production host (Xeon Gold 6154), started only when production was idle, each run twice.
@@ -39,3 +34,14 @@ Test llama-server limited to 4 CPUs on the production host (Xeon Gold 6154), sta
 - **Option 2, 0.6B for moderation.** The 4B got 12/12 (median 2.1 s). Qwen3-0.6B, used as it is, returned an empty answer on the first comment, which Dragoman reports as a model error. It cannot replace the 4B without fine-tuning.
 
 So neither option without training helps on this hardware. Speed now comes from a GPU (#16) or from option 3, which needs the answers below.
+
+## Plan (decided 2026-12-03)
+
+Hardware: an RTX 2060 SUPER (8 GB) on a Windows PC, no rented GPU. The T400 (2 GB) is too small to train on. A smaller model only helps because it is smaller: skills like reasoning or search cannot be cut out of the weights, so the plan teaches a small model our two tasks from examples made by the 4B (distillation).
+
+1. **Check the PC.** Run llama.cpp with CUDA on the 2060 SUPER and time the benchmark article. This also gives #16 its first GPU numbers.
+2. **Moderation first** (smaller, easier to judge). The 4B labels a large set of comments (`ok`, `criticism`, `insult`, ...) on the PC. A few hundred are checked by hand and kept aside as the test set; they never go into training. Fine-tune Qwen3-0.6B with QLoRA (fp16, Turing has no bf16), export to GGUF. It stays in llama-server, so Dragoman gains no runtime dependency. Accepted only if it matches the 4B on the test set and stays 12/12 on `bench/comments.json`.
+3. **Translation next.** Same method on Qwen3-1.7B: the 4B translates real texts and only outputs that pass Dragoman's checks (links, code, placeholders, names) are kept. Accepted only if a held-out set reads as well as the 4B, checked by hand in the main languages.
+4. **Publish** on Hugging Face with the Apache-2.0 notice and a link to Dragoman, and add a compose option to choose the model. The 4B stays the default until the small models pass.
+
+Limits: the student learns the 4B's mistakes as well, hence the hand-checked test sets. Source texts and comments for the datasets must have a license that allows it.
